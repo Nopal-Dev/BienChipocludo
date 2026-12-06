@@ -15,9 +15,18 @@
 # ---------- Los grandes ----------
 #EXTINF:-1 tvg-chno="2.1" tvg-logo="https://i.imgur.com/g5ShxZ7.png" group-title="Televisa" antena-claves="estrellas|xew",Las Estrellas
 antena:
+#BC-TRY:https://channel01-onlymex.akamaized.net/hls/live/2022749/event01/index.m3u8
+#BC-TRY:https://streaming.onnethn.com/LAS_ESTRELLAS_HD/playlist.m3u8
+#BC-TRY:http://15.204.246.24:8080/LasEstrellasHD/index.m3u8
+#BC-TRY:http://38.44.109.41:8003/play/a0he
+#BC-TRY:http://190.93.224.42/CANAL-LAS-ESTRELLAS/index.m3u8
 
 #EXTINF:-1 tvg-chno="5.1" tvg-logo="https://i.imgur.com/uZdVSoW.png" group-title="Televisa" antena-claves="canal 5|canal5|xhgc",Canal 5
 antena:
+#BC-TRY:http://181.78.105.146:2000/play/a038/index.m3u8
+#BC-TRY:https://tvportalmx.com:3796/live/canal5live.m3u8
+#BC-TRY:http://45.5.118.152:8000/play/a03i/index.m3u8
+#BC-TRY:http://45.5.119.43:4000/play/a05o/index.m3u8
 
 #EXTINF:-1 tvg-chno="9.1" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/02/Nueve_%282018_logo%29.png/960px-Nueve_%282018_logo%29.png" group-title="Televisa" antena-claves="nu9ve|nueve|xeq",Nu9ve
 antena:
