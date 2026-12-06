@@ -4,7 +4,7 @@ App para ver la tele abierta gratis en Fire TV / Android TV, con una interfaz bi
 
 - **Catálogo con tarjetas y logos** de todos los canales, con **vista previa en vivo** del canal que tengas seleccionado.
 - **Buscador** por nombre, número (2.1, 11.1…) o grupo (Televisa, Cultura, Monterrey…).
-- **32 canales**: más de 25 que las televisoras transmiten gratis por internet (Azteca Uno, ADN 40, Imagen TV, Canal Once, Canal 22, Teleritmo, El Chavo TV…) y tarjetas para **Las Estrellas, Canal 5, Nu9ve y Azteca 7**, que se ven por antena.
+- **32 canales**: incluidos **Las Estrellas y Canal 5** con señales de internet y Nu9ve y Azteca 7 como canales disponibles por antena.
 - **Antena** mediante un sintonizador de red **HDHomeRun** (lo encuentra solo).
 - **🎨 Personalizar**: modo claro u oscuro y 6 tonos (Chicle, Uva, Menta, Mandarina, Cielo, Fresa).
 - **Botón ⬇ Actualizar**: baja e instala la versión más nueva desde GitHub Releases.
