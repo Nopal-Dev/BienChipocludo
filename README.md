@@ -1,9 +1,12 @@
 # BienChipocludo (Fire TV)
 
-App para ver la tele abierta gratis en Fire TV / Android TV. Junta en una sola lista:
+App para ver la tele abierta gratis en Fire TV / Android TV, con una interfaz bien cute:
 
-- **Canales de antena**, por medio de un sintonizador de red **HDHomeRun** (lo encuentra solo en tu red).
-- **Canales por internet** que las televisoras transmiten gratis: Canal Once, Canal 22, Ingenio TV, Canal del Congreso, Capital 21, ADN 40, Imagen TV (están en `app/src/main/assets/canales.m3u`).
+- **Catálogo con tarjetas y logos** de todos los canales, con **vista previa en vivo** del canal que tengas seleccionado.
+- **Buscador** por nombre, número (2.1, 11.1…) o grupo (Televisa, Cultura, Monterrey…).
+- **32 canales**: más de 25 que las televisoras transmiten gratis por internet (Azteca Uno, ADN 40, Imagen TV, Canal Once, Canal 22, Teleritmo, El Chavo TV…) y tarjetas para **Las Estrellas, Canal 5, Nu9ve y Azteca 7**, que se ven por antena.
+- **Antena** mediante un sintonizador de red **HDHomeRun** (lo encuentra solo).
+- **Botón ⬇ Actualizar**: baja e instala la versión más nueva desde GitHub Releases.
 
 ## 1. Compilar el APK (GitHub hace el trabajo)
 
@@ -33,15 +36,20 @@ Cada vez que hagas `git push`, se genera una versión nueva que se instala encim
 
 ## 3. Uso con el control
 
+**En el catálogo:** muévete con las flechas (la vista previa cambia sola), OK para ver en grande, ☰ para ajustes.
+
+**En pantalla completa:**
+
 | Botón | Qué hace |
 |---|---|
 | ▲ / ▼ | Cambiar de canal |
-| OK o ◄ | Abrir la lista de canales |
-| ► | Mostrar qué canal estás viendo |
+| OK, ◄ o ► | Mostrar qué canal estás viendo |
 | ☰ (menú) | Ajustes |
-| Atrás | Cerrar la lista / salir |
+| Atrás | Regresar al catálogo |
 
 Abre la app en el último canal que viste.
+
+Para que el botón **Actualizar** pueda instalar, la primera vez dale permiso: Configuración → Mi Fire TV → Opciones para desarrolladores → Instalar apps desconocidas → BienChipocludo.
 
 ## 4. Antena (HDHomeRun)
 
@@ -69,7 +77,8 @@ Canal 22 e Ingenio TV solo se ven desde México.
 app/src/main/java/mx/nopal/bienchipocludo/
   MainActivity.kt       Pantalla, reproductor (Media3/ExoPlayer) y control remoto
   Fuentes.kt            HDHomeRun (descubrimiento + lineup.json) y lector de listas M3U
-  AdaptadorCanales.kt   Lista de canales del panel
+  AdaptadorCanales.kt   Tarjetas del catálogo
+  Actualizador.kt       Busca, descarga e instala versiones nuevas de GitHub
 app/src/main/assets/canales.m3u   Canales de internet incluidos
 .github/workflows/compilar.yml    Compila y publica el APK
 ```
