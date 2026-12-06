@@ -142,7 +142,19 @@ object Fuentes {
                 if (enAntena || c in usados) continue
             }
             usados += c
-            resultado += c
+            val existente = resultado.indexOfFirst {
+                !it.soloAntena && !c.soloAntena &&
+                    normalizar(it.nombre) == normalizar(c.nombre)
+            }
+            if (existente >= 0) {
+                val base = resultado[existente]
+                resultado[existente] = base.copy(
+                    alternativas = (base.alternativas + c.url + c.alternativas)
+                        .filter { it != base.url }.distinct()
+                )
+            } else {
+                resultado += c
+            }
         }
         return resultado
     }
