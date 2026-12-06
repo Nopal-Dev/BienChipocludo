@@ -24,10 +24,29 @@ jobs:
       - name: Preparar llave de firma
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          test -n "$ANDROID_KEYSTORE_BASE64"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/bienchipocludo-release.jks
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Falta el secreto ANDROID_KEYSTORE_BASE64"; exit 1
+          fi
+          # Limpia lo que suele colarse al copiar desde Windows: saltos de línea,
+          # espacios y los encabezados -----BEGIN/END----- de certutil.
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" \
+            | tr -d '\r\n\t ' \
+            | sed -E 's/-----(BEGIN|END)[A-Z]*-----//g' \
+            | base64 --decode > app/bienchipocludo-release.jks \
+            || { echo "::error::ANDROID_KEYSTORE_BASE64 no es base64 válido aun después de limpiarlo"; exit 1; }
           test -s app/bienchipocludo-release.jks
+          # Comprueba la contraseña y que exista el alias que usa Gradle.
+          if ! keytool -list -keystore app/bienchipocludo-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" > /tmp/llaves.txt 2>&1; then
+            echo "::error::La llave no abre con ANDROID_KEYSTORE_PASSWORD (contraseña equivocada o archivo dañado)"
+            sed 's/^/  /' /tmp/llaves.txt | head -5; exit 1
+          fi
+          if ! grep -qi '^bienchipocludo,' /tmp/llaves.txt; then
+            echo "::error::La llave no tiene el alias 'bienchipocludo'. Alias encontrados:"
+            grep -E '^[^ ]+,' /tmp/llaves.txt | cut -d, -f1; exit 1
+          fi
+          echo "Llave de firma lista ✔"
 
       - name: Compilar
         env:
