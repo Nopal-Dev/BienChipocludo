@@ -74,6 +74,9 @@ class MainActivity : AppCompatActivity() {
         private const val K_FUENTES_OFF = "fuentes_desactivadas"
         private const val K_FUENTES_FAIL = "fuentes_fallidas"
         private const val LISTA_OFICIAL_GRATUITA = "https://m3uplayerpro.com/free-streams/country/mexico/playlist.m3u"
+        /** Todos los canales de México de repos públicos (se regenera cada semana en GitHub). */
+        private const val LISTA_MEXICO_GITHUB =
+            "https://raw.githubusercontent.com/Nopal-Dev/BienChipocludo/main/app/src/main/assets/canales_mexico.m3u"
         private const val NUMERO_INICIAL_INTERNET = 101
         private const val PAQUETE_VIX = "com.univision.prendetv"
         private const val VOLUMEN_PREVIA = 0.6f
@@ -376,6 +379,19 @@ class MainActivity : AppCompatActivity() {
             internet += Fuentes.leerM3u(incluida, NUMERO_INICIAL_INTERNET)
         } catch (e: Exception) {
             avisos += "Lista incluida: ${e.message}"
+        }
+        // Canales de México de repos públicos (iptv-org, Free-TV). Primero la versión más
+        // nueva de GitHub, para no tener que reinstalar; si no responde, la que viene en el APK.
+        try {
+            val mexico = try {
+                Fuentes.descargarTexto(LISTA_MEXICO_GITHUB, 5_000)
+                    .takeIf { it.startsWith("#EXTM3U") } ?: error("lista vacía")
+            } catch (_: Exception) {
+                assets.open("canales_mexico.m3u").bufferedReader().use { it.readText() }
+            }
+            internet += Fuentes.leerM3u(mexico, NUMERO_INICIAL_INTERNET + internet.size)
+        } catch (e: Exception) {
+            avisos += "Canales de México: ${e.message}"
         }
         // Catálogo adicional curado: solo señales gratuitas publicadas por sus emisoras.
         // Si la lista externa no responde, el catálogo integrado sigue funcionando normalmente.

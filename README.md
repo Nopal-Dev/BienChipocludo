@@ -5,6 +5,7 @@ App para ver la tele abierta gratis en Fire TV / Android TV, con una interfaz bi
 - **Catálogo con tarjetas y logos** de todos los canales, con **vista previa en vivo** del canal que tengas seleccionado.
 - **Buscador** por nombre, número (2.1, 11.1…) o grupo (Televisa, Cultura, Monterrey…).
 - **32 canales**: incluidos **Las Estrellas y Canal 5** con señales de internet y Nu9ve y Azteca 7 como canales disponibles por antena.
+- **+300 canales de México extra** sacados de repos públicos de GitHub (iptv-org y Free-TV): regionales, estatales, Multimedios, Pluto TV y más. Se actualizan solos cada semana.
 - **Antena** mediante un sintonizador de red **HDHomeRun** (lo encuentra solo).
 - **🎨 Personalizar**: modo claro u oscuro y 6 tonos (Chicle, Uva, Menta, Mandarina, Cielo, Fresa).
 - **Botón ⬇ Actualizar**: baja e instala la versión más nueva desde GitHub Releases.
@@ -71,6 +72,18 @@ Las televisoras a veces cambian sus direcciones. Si un canal deja de funcionar, 
 [iptv-org/streams/mx.m3u](https://github.com/iptv-org/iptv/blob/master/streams/mx.m3u). Usa de preferencia las que vienen de los servidores de la propia televisora y no las que son una IP suelta (esas suelen ser retransmisiones no autorizadas).
 
 Canal 22 e Ingenio TV solo se ven desde México.
+
+## 6. Canales de México de repos públicos
+
+Además de `canales.m3u` (que no se toca), la app carga `app/src/main/assets/canales_mexico.m3u`,
+con todos los canales mexicanos de [iptv-org/iptv](https://github.com/iptv-org/iptv) y
+[Free-TV/IPTV](https://github.com/Free-TV/IPTV), agrupados por tipo (Noticias, Regionales, Pluto TV…).
+
+- La acción **Actualizar canales de México** lo regenera cada lunes; también puedes correrla a mano en *Actions → Run workflow*.
+- La app baja la versión más nueva directo de GitHub, así que no hace falta reinstalar. Si no hay internet, usa la que viene en el APK.
+- No se repiten los canales que ya están en `canales.m3u`, y no se agregan canales de TV de paga.
+- El grupo **Comunitarios** es tele abierta que solo existe como retransmisión de terceros; puede fallar sin aviso.
+- Para regenerarlo en tu compu: `python herramientas/generar_canales_mexico.py --iptv … --db … --freetv …` (ver instrucciones dentro del script).
 
 ## Estructura
 
