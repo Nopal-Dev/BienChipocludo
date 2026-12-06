@@ -36,6 +36,13 @@ class AdaptadorCanales(
             notifyDataSetChanged()
         }
 
+    /** Colores del tema actual; al cambiarlo se repintan todas las tarjetas. */
+    var tema: Tema? = null
+        set(valor) {
+            field = valor
+            notifyDataSetChanged()
+        }
+
     class Tarjeta(vista: View) : RecyclerView.ViewHolder(vista) {
         val zonaLogo: View = vista.findViewById(R.id.zonaLogo)
         val logo: ImageView = vista.findViewById(R.id.logo)
@@ -64,6 +71,12 @@ class AdaptadorCanales(
 
     override fun onBindViewHolder(t: Tarjeta, pos: Int) {
         val c = canales[pos]
+        tema?.let { tm ->
+            t.itemView.background = tm.tarjeta()
+            t.nombre.setTextColor(tm.textoFuerte)
+            t.numero.setTextColor(tm.acento)
+            t.numero.background = tm.redondo(tm.insignia, 10f)
+        }
         (t.zonaLogo.background.mutate() as? GradientDrawable)?.setColor(colorDe(c))
         t.nombre.text = c.nombre
         t.numero.text = when {

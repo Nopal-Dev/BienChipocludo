@@ -33,6 +33,7 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/titulo"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="casual"
@@ -59,7 +60,7 @@
 
             <EditText
                 android:id="@+id/buscador"
-                android:layout_width="300dp"
+                android:layout_width="260dp"
                 android:layout_height="48dp"
                 android:background="@drawable/buscador"
                 android:hint="🔎  Busca por nombre o número"
@@ -89,6 +90,17 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/botonTema"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/pildora"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="🎨"
+                android:textSize="20sp" />
+
+            <TextView
                 android:id="@+id/botonAjustes"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -103,6 +115,7 @@
 
         <!-- Info del canal en la vista previa -->
         <LinearLayout
+            android:id="@+id/panelInfo"
             android:layout_width="400dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="40dp"
@@ -154,6 +167,7 @@
                 android:textSize="15sp" />
 
             <TextView
+                android:id="@+id/ayudaInfo"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"

@@ -3,7 +3,10 @@ package mx.nopal.bienchipocludo
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +15,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -64,6 +68,8 @@ class MainActivity : AppCompatActivity() {
         private const val K_LISTA = "url_lista"
         private const val K_TRANSCODE = "transcode"
         private const val K_ULTIMO = "ultimo"
+        private const val K_OSCURO = "tema_oscuro"
+        private const val K_TONO = "tema_tono"
         private const val NUMERO_INICIAL_INTERNET = 101
         private const val PAQUETE_VIX = "com.univision.prendetv"
         private const val VOLUMEN_PREVIA = 0.6f
@@ -77,6 +83,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buscador: EditText
     private lateinit var botonActualizar: TextView
     private lateinit var botonAjustes: TextView
+    private lateinit var botonTema: TextView
+    private lateinit var titulo: TextView
+    private lateinit var subtitulo: TextView
+    private lateinit var panelInfo: View
+    private lateinit var ayudaInfo: TextView
+    private lateinit var tema: Tema
     private lateinit var sinResultados: TextView
     private lateinit var infoNumero: TextView
     private lateinit var infoNombre: TextView
@@ -116,6 +128,11 @@ class MainActivity : AppCompatActivity() {
         buscador = findViewById(R.id.buscador)
         botonActualizar = findViewById(R.id.botonActualizar)
         botonAjustes = findViewById(R.id.botonAjustes)
+        botonTema = findViewById(R.id.botonTema)
+        titulo = findViewById(R.id.titulo)
+        subtitulo = findViewById(R.id.subtitulo)
+        panelInfo = findViewById(R.id.panelInfo)
+        ayudaInfo = findViewById(R.id.ayudaInfo)
         sinResultados = findViewById(R.id.sinResultados)
         infoNumero = findViewById(R.id.infoNumero)
         infoNombre = findViewById(R.id.infoNombre)
@@ -135,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         rejilla.layoutManager = GridLayoutManager(this, 3)
         rejilla.adapter = adaptador
         rejilla.itemAnimator = null
+        aplicarTema()
 
         buscador.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -150,6 +168,7 @@ class MainActivity : AppCompatActivity() {
         }
         botonActualizar.setOnClickListener { buscarActualizacion(silencioso = false) }
         botonAjustes.setOnClickListener { abrirAjustes() }
+        botonTema.setOnClickListener { abrirPersonalizar() }
 
         recargar()
         buscarActualizacion(silencioso = true)
@@ -526,6 +545,149 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // ================================================================ Tema
+
+    private fun aplicarTema() {
+        val t = Tema(
+            Tonos.buscar(prefs.getString(K_TONO, null)),
+            prefs.getBoolean(K_OSCURO, false),
+            resources.displayMetrics.density,
+        )
+        tema = t
+        findViewById<View>(R.id.raiz).background = t.fondo()
+        window.setBackgroundDrawable(t.fondo())
+
+        titulo.setTextColor(t.titulo)
+        subtitulo.setTextColor(t.textoSuave)
+        buscador.background = t.buscador()
+        buscador.setTextColor(t.textoFuerte)
+        buscador.setHintTextColor(t.textoSuave)
+        for (b in listOf(botonActualizar, botonTema, botonAjustes)) {
+            b.background = t.pildora()
+            b.setTextColor(t.textoPildora())
+        }
+        if (versionNueva != null) pintarBotonRegalo()
+
+        panelInfo.background = t.redondo(t.panel, 20f)
+        infoNumero.setTextColor(t.acento)
+        infoNumero.background = t.redondo(t.insignia, 10f)
+        infoNombre.setTextColor(t.textoFuerte)
+        infoDetalle.setTextColor(t.textoSuave)
+        ayudaInfo.setTextColor(t.textoSuave)
+        sinResultados.setTextColor(t.textoFuerte)
+
+        cartel.background = t.redondo(t.panel, 20f)
+        cartelNumero.setTextColor(t.acento)
+        cartelNombre.setTextColor(t.textoFuerte)
+        cartelFuente.setTextColor(t.textoSuave)
+
+        adaptador.tema = t
+    }
+
+    private fun pintarBotonRegalo() {
+        botonActualizar.background = tema.pildoraRegalo()
+        botonActualizar.setTextColor(
+            ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(Color.WHITE, Color.parseColor("#5A3B00")),
+            )
+        )
+    }
+
+    /** Fondo de una opción del diálogo de personalizar: con borde oscuro al enfocarla. */
+    private fun fondoOpcion(relleno: Int, bordeElegido: Int?): StateListDrawable {
+        val normal = tema.redondo(relleno, 22f, bordeElegido, 4f)
+        val foco = tema.redondo(relleno, 22f, Color.parseColor("#222222"), 4f)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), foco)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun abrirPersonalizar() {
+        val d = resources.displayMetrics.density
+        fun px(v: Int) = (v * d).toInt()
+
+        val raiz = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(24), px(4), px(24), 0)
+        }
+        val opcionesModo = mutableListOf<Pair<TextView, Boolean>>()
+        val opcionesTono = mutableListOf<Pair<TextView, Tono>>()
+
+        fun refrescar() {
+            val oscuro = prefs.getBoolean(K_OSCURO, false)
+            val elegido = Tonos.buscar(prefs.getString(K_TONO, null))
+            for ((v, esOscuro) in opcionesModo) {
+                val sel = esOscuro == oscuro
+                v.background = fondoOpcion(if (sel) elegido.acento else Color.parseColor("#F1ECF8"), null)
+                v.setTextColor(if (sel) Color.WHITE else elegido.primario)
+            }
+            for ((v, tono) in opcionesTono) {
+                val sel = tono.clave == elegido.clave
+                v.background = fondoOpcion(tono.acento, if (sel) tono.primario else null)
+                v.text = (if (sel) "✓ " else "") + "${tono.emoji} ${tono.nombre}"
+            }
+        }
+
+        fun encabezado(texto: String) = TextView(this).apply {
+            text = texto
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, px(14), 0, px(6))
+        }
+
+        fun opcion(texto: String, alElegir: () -> Unit) = TextView(this).apply {
+            text = texto
+            textSize = 15f
+            gravity = Gravity.CENTER
+            isFocusable = true
+            setTextColor(Color.WHITE)
+            setPadding(px(10), px(10), px(10), px(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(px(5), px(5), px(5), px(5)) }
+            setOnClickListener {
+                alElegir()
+                aplicarTema()   // se ve el cambio al instante detrás del diálogo
+                refrescar()
+            }
+            setOnFocusChangeListener { v, enfocada ->
+                val e = if (enfocada) 1.08f else 1f
+                v.animate().scaleX(e).scaleY(e).setDuration(120).start()
+            }
+        }
+
+        fun fila() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        raiz.addView(encabezado("Modo"))
+        val filaModo = fila()
+        for ((texto, oscuro) in listOf("☀️ Claro" to false, "🌙 Oscuro" to true)) {
+            val v = opcion(texto) { prefs.edit().putBoolean(K_OSCURO, oscuro).apply() }
+            opcionesModo += v to oscuro
+            filaModo.addView(v)
+        }
+        raiz.addView(filaModo)
+
+        raiz.addView(encabezado("Tono"))
+        for (grupo in Tonos.todos.chunked(3)) {
+            val f = fila()
+            for (tono in grupo) {
+                val v = opcion("") { prefs.edit().putString(K_TONO, tono.clave).apply() }
+                opcionesTono += v to tono
+                f.addView(v)
+            }
+            raiz.addView(f)
+        }
+        refrescar()
+
+        AlertDialog.Builder(this)
+            .setTitle("🎨 Personaliza tu BienChipocludo")
+            .setView(raiz)
+            .setPositiveButton("Listo 💖", null)
+            .show()
+        opcionesModo.firstOrNull { it.second == prefs.getBoolean(K_OSCURO, false) }?.first?.requestFocus()
+    }
+
     // ================================================================ Actualizaciones
 
     private fun buscarActualizacion(silencioso: Boolean) {
@@ -543,7 +705,7 @@ class MainActivity : AppCompatActivity() {
             if (nueva != null && nueva.numero > mia) {
                 versionNueva = nueva
                 botonActualizar.text = "🎁 ¡Nueva versión!"
-                botonActualizar.setBackgroundResource(R.drawable.pildora_regalo)
+                pintarBotonRegalo()
                 if (!silencioso) ofrecerActualizacion(nueva)
             } else if (!silencioso) {
                 AlertDialog.Builder(this@MainActivity)
