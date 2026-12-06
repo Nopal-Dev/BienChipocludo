@@ -20,7 +20,7 @@ data class Canal(
     val alternativas: List<String> = emptyList(),
 ) {
     /** Tarjeta de un canal que solo existe por antena y no se encontró en el sintonizador. */
-    val soloAntena: Boolean get() = url.startsWith("antena:")
+    val soloAntena: Boolean get() = url.startsWith("antena:") && alternativas.isEmpty()
 }
 
 /** Quita acentos y pasa a minúsculas, para buscar y comparar nombres. */
@@ -199,15 +199,22 @@ object Fuentes {
                     if (n != null) {
                         val chno = mapa["tvg-chno"]
                         val numero = if (!chno.isNullOrBlank()) chno else (siguiente++).toString()
+                        // Si la entrada es una tarjeta informativa de antena pero trae #BC-TRY,
+                        // la primera alternativa debe convertirse en la señal principal de Internet.
+                        // De lo contrario MainActivity la clasifica como soloAntena y bloquea el OK.
+                        val urlPrincipal = if (linea.startsWith("antena:", ignoreCase = true) && alternativas.isNotEmpty()) {
+                            alternativas.first()
+                        } else linea
+                        val fuentesRespaldo = if (urlPrincipal != linea) alternativas.drop(1) else alternativas
                         res += Canal(
                             numero = numero,
                             nombre = n.ifBlank { "Canal" },
-                            url = linea,
+                            url = urlPrincipal,
                             grupo = mapa["group-title"].orEmpty().ifBlank { "Internet" },
                             antena = false,
                             logo = mapa["tvg-logo"]?.takeIf { it.isNotBlank() },
                             claves = mapa["antena-claves"].orEmpty().split('|').filter { it.isNotBlank() },
-                            alternativas = alternativas.distinct().filter { it != linea },
+                            alternativas = fuentesRespaldo.distinct().filter { it != urlPrincipal },
                         )
                     }
                     nombre = null
