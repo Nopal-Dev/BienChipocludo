@@ -16,6 +16,8 @@ data class Canal(
     val logo: String? = null,
     /** Palabras para reconocer este canal en la antena (solo tarjetas "antena:"). */
     val claves: List<String> = emptyList(),
+    /** URLs de respaldo, en el orden en que deben probarse si falla la principal. */
+    val alternativas: List<String> = emptyList(),
 ) {
     /** Tarjeta de un canal que solo existe por antena y no se encontró en el sintonizador. */
     val soloAntena: Boolean get() = url.startsWith("antena:")
@@ -159,6 +161,7 @@ object Fuentes {
         val res = mutableListOf<Canal>()
         var nombre: String? = null
         var mapa: Map<String, String> = emptyMap()
+        var alternativas = mutableListOf<String>()
         var siguiente = numeroInicial
 
         for (cruda in texto.lineSequence()) {
@@ -172,6 +175,11 @@ object Fuentes {
                     nombre = if (coma >= 0) cuerpo.substring(coma + 1).trim() else "Canal"
                     mapa = atributo.findAll(attrs)
                         .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+                    alternativas = mutableListOf()
+                }
+                linea.startsWith("#BC-TRY:", ignoreCase = true) -> {
+                    linea.substringAfter(':').trim().takeIf { it.startsWith("http", ignoreCase = true) }
+                        ?.let { alternativas += it }
                 }
                 linea.startsWith("#") -> Unit
                 else -> {
@@ -187,10 +195,12 @@ object Fuentes {
                             antena = false,
                             logo = mapa["tvg-logo"]?.takeIf { it.isNotBlank() },
                             claves = mapa["antena-claves"].orEmpty().split('|').filter { it.isNotBlank() },
+                            alternativas = alternativas.distinct().filter { it != linea },
                         )
                     }
                     nombre = null
                     mapa = emptyMap()
+                    alternativas = mutableListOf()
                 }
             }
         }
