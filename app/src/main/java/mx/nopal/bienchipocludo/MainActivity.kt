@@ -23,6 +23,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -70,6 +71,9 @@ class MainActivity : AppCompatActivity() {
         private const val K_ULTIMO = "ultimo"
         private const val K_OSCURO = "tema_oscuro"
         private const val K_TONO = "tema_tono"
+        private const val K_FUENTES_OFF = "fuentes_desactivadas"
+        private const val K_FUENTES_FAIL = "fuentes_fallidas"
+        private const val LISTA_OFICIAL_GRATUITA = "https://m3uplayerpro.com/free-streams/country/mexico/playlist.m3u"
         private const val NUMERO_INICIAL_INTERNET = 101
         private const val PAQUETE_VIX = "com.univision.prendetv"
         private const val VOLUMEN_PREVIA = 0.6f
@@ -107,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private var modo = Modo.INICIO
     private var reintentos = 0
     private var indiceFuenteActual = 0
+    private var urlFuenteActual: String? = null
     private var versionNueva: Actualizador.Version? = null
 
     private val manejador = Handler(Looper.getMainLooper())
@@ -213,6 +218,7 @@ class MainActivity : AppCompatActivity() {
                 if (estado == Player.STATE_READY) {
                     aviso.visibility = View.GONE
                     reintentos = 0
+                    urlFuenteActual?.let { marcarFuenteFallida(it, false) }
                 }
             }
         })
@@ -228,12 +234,37 @@ class MainActivity : AppCompatActivity() {
             url.contains("format=m3u8")
     }
 
+    private fun fuentesDelCanal(c: Canal): List<String> {
+        val apagadas = prefs.getStringSet(K_FUENTES_OFF, emptySet()).orEmpty()
+        return (listOf(c.url) + c.alternativas).distinct().filter { it !in apagadas }
+    }
+
+    private fun marcarFuenteFallida(url: String, fallo: Boolean) {
+        val fallidas = prefs.getStringSet(K_FUENTES_FAIL, emptySet()).orEmpty().toMutableSet()
+        if (fallo) fallidas += url else fallidas -= url
+        prefs.edit().putStringSet(K_FUENTES_FAIL, fallidas).apply()
+    }
+
+    private fun fuenteDesactivada(url: String): Boolean =
+        url in prefs.getStringSet(K_FUENTES_OFF, emptySet()).orEmpty()
+
+    private fun cambiarEstadoFuente(url: String, activa: Boolean) {
+        val apagadas = prefs.getStringSet(K_FUENTES_OFF, emptySet()).orEmpty().toMutableSet()
+        if (activa) apagadas -= url else apagadas += url
+        prefs.edit().putStringSet(K_FUENTES_OFF, apagadas).apply()
+    }
+
     private fun reproducir(c: Canal, indiceFuente: Int = 0) {
         if (c.soloAntena) return
         actual = c
-        val fuentes = (listOf(c.url) + c.alternativas).distinct()
+        val fuentes = fuentesDelCanal(c)
+        if (fuentes.isEmpty()) {
+            mostrarAviso("Todas las señales de ${c.nombre} están apagadas. Entra a ⚙ → Configurar señales.")
+            return
+        }
         indiceFuenteActual = indiceFuente.coerceIn(0, fuentes.lastIndex)
         val url = fuentes[indiceFuenteActual]
+        urlFuenteActual = url
         prefs.edit().putString(K_ULTIMO, c.url).apply()
 
         val item = MediaItem.Builder().setUri(url)
@@ -260,7 +291,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val c = actual ?: return
-        val fuentes = (listOf(c.url) + c.alternativas).distinct()
+        urlFuenteActual?.let { marcarFuenteFallida(it, true) }
+        val fuentes = fuentesDelCanal(c)
+        if (fuentes.isEmpty()) {
+            mostrarAviso("No hay señales activas para ${c.nombre}. Configúralas en ⚙.")
+            return
+        }
         if (indiceFuenteActual + 1 < fuentes.size) {
             indiceFuenteActual++
             reintentos = 0
@@ -339,6 +375,12 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             avisos += "Lista incluida: ${e.message}"
         }
+        // Catálogo adicional curado: solo señales gratuitas publicadas por sus emisoras.
+        // Si la lista externa no responde, el catálogo integrado sigue funcionando normalmente.
+        try {
+            val oficiales = Fuentes.descargarTexto(LISTA_OFICIAL_GRATUITA, 10_000)
+            internet += Fuentes.leerM3u(oficiales, NUMERO_INICIAL_INTERNET + internet.size)
+        } catch (_: Exception) { }
         if (urlLista.isNotEmpty()) {
             try {
                 val extra = Fuentes.descargarTexto(urlLista)
@@ -513,6 +555,96 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Selector de canal para administrar individualmente sus señales y respaldos. */
+    private fun abrirSelectorCanalesSenales() {
+        val disponibles = canales.filter { !it.soloAntena && it.url.startsWith("http", true) }
+        if (disponibles.isEmpty()) {
+            Toast.makeText(this, "Primero carga el catálogo de canales.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🛠 Señales por canal")
+            .setItems(disponibles.map { "${it.numero} · ${it.nombre}  (${fuentesDelCanal(it).size}/${1 + it.alternativas.size} activas)" }.toTypedArray()) { _, cual ->
+                configurarSenalesCanal(disponibles[cual])
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    /** Panel de cada canal: activa/desactiva fuentes y muestra cuáles fallaron recientemente. */
+    private fun configurarSenalesCanal(c: Canal) {
+        val densidad = resources.displayMetrics.density
+        fun px(v: Int) = (v * densidad).toInt()
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(22), px(8), px(22), px(8))
+        }
+        caja.addView(TextView(this).apply {
+            text = "Activa las señales que quieras conservar. Si una falla, se marcará aquí y el reproductor intentará la siguiente."
+            textSize = 14f
+            setPadding(0, 0, 0, px(12))
+        })
+        val fuentes = (listOf(c.url) + c.alternativas).distinct()
+        val fallidas = prefs.getStringSet(K_FUENTES_FAIL, emptySet()).orEmpty()
+        for ((i, url) in fuentes.withIndex()) {
+            val fila = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, px(8), 0, px(8))
+            }
+            val activa = CheckBox(this).apply {
+                text = if (i == 0) "Principal" else "Respaldo ${i}"
+                textSize = 15f
+                isFocusable = true
+                isChecked = !fuenteDesactivada(url)
+                setOnCheckedChangeListener { _, marcada -> cambiarEstadoFuente(url, marcada) }
+            }
+            val detalle = TextView(this).apply {
+                text = (if (url in fallidas) "⚠ Falló recientemente\n" else "● Disponible\n") +
+                    url.substringAfter("://").take(38)
+                textSize = 11f
+                setPadding(px(6), 0, px(4), 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val probar = TextView(this).apply {
+                text = "▶ Probar"
+                textSize = 13f
+                isFocusable = true
+                setPadding(px(10), px(10), px(10), px(10))
+                setOnClickListener {
+                    if (fuenteDesactivada(url)) {
+                        Toast.makeText(this@MainActivity, "Activa la señal antes de probarla.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val activas = fuentesDelCanal(c)
+                        reintentos = 0
+                        reproducir(c, activas.indexOf(url).coerceAtLeast(0))
+                        Toast.makeText(this@MainActivity, "Probando ${c.nombre}: ${if (i == 0) "principal" else "respaldo $i"}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            fila.addView(activa, LinearLayout.LayoutParams(px(142), LinearLayout.LayoutParams.WRAP_CONTENT))
+            fila.addView(detalle)
+            fila.addView(probar)
+            caja.addView(fila)
+            if (i < fuentes.lastIndex) caja.addView(View(this).apply {
+                setBackgroundColor(0x33888888)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1))
+            })
+        }
+        val vista = ScrollView(this).apply { addView(caja) }
+        AlertDialog.Builder(this)
+            .setTitle("⚙ ${c.nombre}")
+            .setView(vista)
+            .setNeutralButton("Borrar historial de fallos") { _, _ ->
+                val nuevas = prefs.getStringSet(K_FUENTES_FAIL, emptySet()).orEmpty().toMutableSet()
+                fuentes.forEach { nuevas.remove(it) }
+                prefs.edit().putStringSet(K_FUENTES_FAIL, nuevas).apply()
+                configurarSenalesCanal(c)
+            }
+            .setPositiveButton("Listo", null)
+            .show()
+    }
+
     private fun abrirAjustes() {
         val contenedor = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -539,6 +671,13 @@ class MainActivity : AppCompatActivity() {
             "Transcodificar antena: vacío, mobile o heavy (solo HDHomeRun EXTEND)",
             K_TRANSCODE, "",
         )
+        contenedor.addView(TextView(this).apply {
+            text = "🛠 Configurar señales por canal"
+            textSize = 16f
+            isFocusable = true
+            setPadding(0, 28, 0, 16)
+            setOnClickListener { abrirSelectorCanalesSenales() }
+        })
         contenedor.addView(TextView(this).apply {
             text = "Versión ${Actualizador.versionActual(this@MainActivity)}"
             setPadding(0, 24, 0, 0)
