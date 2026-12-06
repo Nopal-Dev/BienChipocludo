@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="negro">#FF000000</color>
+    <color name="panel">#E6101418</color>
+    <color name="acento">#FF2BB673</color>
+    <color name="texto">#FFF2F2F2</color>
+    <color name="texto_suave">#FF9AA3AB</color>
+
+    <style name="TemaTele" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/negro</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="colorAccent">@color/acento</item>
+        <item name="colorPrimary">@color/negro</item>
+    </style>
+</resources>

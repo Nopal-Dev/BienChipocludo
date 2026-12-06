@@ -1,0 +1,27 @@
+#EXTM3U
+# Canales de televisión abierta que sus propias televisoras transmiten gratis por internet.
+# Para agregar o quitar canales: edita este archivo y vuelve a subir el proyecto a GitHub
+# (el APK se recompila solo), o usa una lista M3U extra desde Ajustes en la app.
+# Las direcciones las cambian de vez en cuando las televisoras; si uno deja de funcionar,
+# búscalo actualizado en https://github.com/iptv-org/iptv/blob/master/streams/mx.m3u
+
+#EXTINF:-1 group-title="Cultura",Canal Once
+https://vivo.canaloncelive.tv/securepkgr3/oncemexico/playlist.m3u8
+
+#EXTINF:-1 group-title="Cultura",Canal 22
+https://5fc584f3f19c9.streamlock.net/canal22/smil:canal22.smil/playlist.m3u8
+
+#EXTINF:-1 group-title="Educativo",Ingenio TV
+https://aprende-usea.streaming.media.azure.net/9317ea3f-03a0-4266-9292-ac97a0e41c4d/output-20230609-123537-manifest.ism/manifest(format=m3u8-cmaf).m3u8
+
+#EXTINF:-1 group-title="Noticias",Canal del Congreso
+https://ccstreaming.packet.mx/WebRTCAppEE/streams/45.1_kd5oiNTTWO0gEOFc431277834.m3u8
+
+#EXTINF:-1 group-title="Cultura",Capital 21
+https://video.cdmx.gob.mx/redes/stream.m3u8
+
+#EXTINF:-1 group-title="Noticias",ADN 40
+https://mdstrm.com/live-stream-playlist/60b578b060947317de7b57ac.m3u8
+
+#EXTINF:-1 group-title="Entretenimiento",Imagen TV
+https://igd-it-runtime.otteravision.com/igd/it/it.m3u8
