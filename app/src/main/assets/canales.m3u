@@ -14,11 +14,10 @@
 
 # ---------- Los grandes ----------
 #EXTINF:-1 tvg-chno="2.1" tvg-logo="https://i.imgur.com/g5ShxZ7.png" group-title="Televisa",Las Estrellas
-http://187.245.231.226:8000/play/a0uz/index.m3u8
+https://channel01-onlymex.akamaized.net/hls/live/2022749/event01/index.m3u8
 #BC-TRY:http://45.189.151.7:8000/play/a07s
 #BC-TRY:http://177.234.249.135:8888/LasEstrellas/index.m3u8
 #BC-TRY:http://bantel-cdn1.iptvperu.tv:1935/btnscrtn/Canal_Las_Estrellas.stream/playlist.m3u8
-#BC-TRY:https://channel01-onlymex.akamaized.net/hls/live/2022749/event01/index.m3u8
 #BC-TRY:https://streaming.onnethn.com/LAS_ESTRELLAS_HD/playlist.m3u8
 #BC-TRY:http://15.204.246.24:8080/LasEstrellasHD/index.m3u8
 #BC-TRY:http://38.44.109.41:8003/play/a0he
