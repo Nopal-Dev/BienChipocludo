@@ -143,7 +143,7 @@ object Fuentes {
             }
             usados += c
             val existente = resultado.indexOfFirst {
-                !it.soloAntena && !c.soloAntena &&
+                !it.soloAntena && !c.soloAntena && it.antena == c.antena &&
                     normalizar(it.nombre) == normalizar(c.nombre)
             }
             if (existente >= 0) {
