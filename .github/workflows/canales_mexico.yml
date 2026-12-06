@@ -1,0 +1,39 @@
+name: Actualizar canales de México
+
+# Regenera app/src/main/assets/canales_mexico.m3u con lo más nuevo de iptv-org y
+# Free-TV. La app descarga ese archivo directo de GitHub, así que los canales se
+# actualizan sin reinstalar. (Este push no vuelve a compilar el APK.)
+on:
+  schedule:
+    - cron: "17 9 * * 1"   # lunes, 3:17 a.m. en Monterrey
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  canales:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bajar listas públicas
+        run: |
+          mkdir -p /tmp/fuentes && cd /tmp/fuentes
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/iptv-org/iptv iptv
+          git -C iptv sparse-checkout set --no-cone '/streams/mx*'
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/iptv-org/database db
+          git -C db sparse-checkout set --no-cone '/data/channels.csv' '/data/logos.csv'
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/Free-TV/IPTV freetv
+          git -C freetv sparse-checkout set --no-cone '/lists/mexico.md'
+
+      - name: Generar lista
+        run: python3 herramientas/generar_canales_mexico.py --iptv /tmp/fuentes/iptv --db /tmp/fuentes/db --freetv /tmp/fuentes/freetv
+
+      - name: Guardar si cambió
+        run: |
+          if git diff --quiet; then echo "Sin cambios"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Actualizar canales de México"
+          git push
