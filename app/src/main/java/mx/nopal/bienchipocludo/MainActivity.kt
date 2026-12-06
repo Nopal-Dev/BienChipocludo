@@ -106,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private var actual: Canal? = null          // lo que se está reproduciendo
     private var modo = Modo.INICIO
     private var reintentos = 0
+    private var indiceFuenteActual = 0
     private var versionNueva: Actualizador.Version? = null
 
     private val manejador = Handler(Looper.getMainLooper())
@@ -227,13 +228,16 @@ class MainActivity : AppCompatActivity() {
             url.contains("format=m3u8")
     }
 
-    private fun reproducir(c: Canal) {
+    private fun reproducir(c: Canal, indiceFuente: Int = 0) {
         if (c.soloAntena) return
         actual = c
+        val fuentes = (listOf(c.url) + c.alternativas).distinct()
+        indiceFuenteActual = indiceFuente.coerceIn(0, fuentes.lastIndex)
+        val url = fuentes[indiceFuenteActual]
         prefs.edit().putString(K_ULTIMO, c.url).apply()
 
-        val item = MediaItem.Builder().setUri(c.url)
-        if (esHls(c.url)) item.setMimeType(MimeTypes.APPLICATION_M3U8)
+        val item = MediaItem.Builder().setUri(url)
+        if (esHls(url)) item.setMimeType(MimeTypes.APPLICATION_M3U8)
         reproductor?.let {
             it.setMediaItem(item.build())
             it.prepare()
@@ -256,10 +260,21 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val c = actual ?: return
+        val fuentes = (listOf(c.url) + c.alternativas).distinct()
+        if (indiceFuenteActual + 1 < fuentes.size) {
+            indiceFuenteActual++
+            reintentos = 0
+            val numero = indiceFuenteActual + 1
+            mostrarAviso("Falló la señal. Probando respaldo $numero/${fuentes.size} de ${c.nombre}… 🔄")
+            manejador.postDelayed({
+                if (actual == c) reproducir(c, indiceFuenteActual)
+            }, 1200)
+            return
+        }
         if (reintentos < 2) {
             reintentos++
             mostrarAviso("Reconectando ${c.nombre}… 🔄")
-            manejador.postDelayed({ if (actual == c) reproducir(c) }, 3000)
+            manejador.postDelayed({ if (actual == c) reproducir(c, indiceFuenteActual) }, 3000)
             return
         }
         reintentos = 0
