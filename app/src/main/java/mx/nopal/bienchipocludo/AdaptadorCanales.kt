@@ -1,56 +1,96 @@
 package mx.nopal.bienchipocludo
 
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import coil.dispose
+import coil.load
 
-data class Entrada(val numero: String, val nombre: String, val detalle: String)
+/** Colores pastelitos-pero-no-tanto para el fondo del logo (los logos blancos se siguen viendo). */
+private val COLORES = intArrayOf(
+    Color.parseColor("#7C5CBF"), Color.parseColor("#E8679C"), Color.parseColor("#3FA7A3"),
+    Color.parseColor("#F0974A"), Color.parseColor("#5B8DEF"), Color.parseColor("#B95FD0"),
+    Color.parseColor("#47A877"), Color.parseColor("#DE6B5E"), Color.parseColor("#4A4E8F"),
+)
 
-/** Lista del panel izquierdo. Se maneja con las flechas del control y OK. */
+fun colorDe(c: Canal): Int = COLORES[c.nombre.hashCode().mod(COLORES.size)]
+
+fun inicialesDe(nombre: String): String =
+    nombre.split(' ', '-').filter { it.isNotBlank() }.take(2)
+        .joinToString("") { it.take(1).uppercase() }.ifBlank { "📺" }
+
+/** Rejilla de tarjetas del catálogo. Se maneja con las flechas del control y OK. */
 class AdaptadorCanales(
-    private val alElegir: (Int) -> Unit,
-) : RecyclerView.Adapter<AdaptadorCanales.Fila>() {
+    private val alEnfocar: (Canal) -> Unit,
+    private val alElegir: (Canal) -> Unit,
+) : RecyclerView.Adapter<AdaptadorCanales.Tarjeta>() {
 
-    var entradas: List<Entrada> = emptyList()
+    var canales: List<Canal> = emptyList()
         set(valor) {
             field = valor
             notifyDataSetChanged()
         }
 
-    /** Posición del canal que se está viendo (se marca en la lista). */
-    var actual: Int = -1
-        set(valor) {
-            val anterior = field
-            field = valor
-            if (anterior in entradas.indices) notifyItemChanged(anterior)
-            if (valor in entradas.indices) notifyItemChanged(valor)
-        }
-
-    class Fila(vista: View) : RecyclerView.ViewHolder(vista) {
-        val numero: TextView = vista.findViewById(R.id.numero)
+    class Tarjeta(vista: View) : RecyclerView.ViewHolder(vista) {
+        val zonaLogo: View = vista.findViewById(R.id.zonaLogo)
+        val logo: ImageView = vista.findViewById(R.id.logo)
+        val iniciales: TextView = vista.findViewById(R.id.iniciales)
+        val etiqueta: TextView = vista.findViewById(R.id.etiqueta)
         val nombre: TextView = vista.findViewById(R.id.nombre)
-        val detalle: TextView = vista.findViewById(R.id.detalle)
+        val numero: TextView = vista.findViewById(R.id.numero)
     }
 
-    override fun onCreateViewHolder(padre: ViewGroup, tipo: Int): Fila {
+    override fun onCreateViewHolder(padre: ViewGroup, tipo: Int): Tarjeta {
         val vista = LayoutInflater.from(padre.context).inflate(R.layout.item_canal, padre, false)
-        val fila = Fila(vista)
+        val t = Tarjeta(vista)
         vista.setOnClickListener {
-            val pos = fila.bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION) alElegir(pos)
+            canales.getOrNull(t.bindingAdapterPosition)?.let(alElegir)
         }
-        return fila
+        vista.setOnFocusChangeListener { v, enfocada ->
+            // Brinquito al enfocar ✨
+            val escala = if (enfocada) 1.1f else 1f
+            v.animate().scaleX(escala).scaleY(escala)
+                .translationZ(if (enfocada) 12f else 0f)
+                .setDuration(160).start()
+            if (enfocada) canales.getOrNull(t.bindingAdapterPosition)?.let(alEnfocar)
+        }
+        return t
     }
 
-    override fun onBindViewHolder(fila: Fila, pos: Int) {
-        val e = entradas[pos]
-        fila.numero.text = e.numero
-        fila.nombre.text = e.nombre
-        fila.detalle.text = e.detalle
-        fila.itemView.isSelected = pos == actual
+    override fun onBindViewHolder(t: Tarjeta, pos: Int) {
+        val c = canales[pos]
+        (t.zonaLogo.background.mutate() as? GradientDrawable)?.setColor(colorDe(c))
+        t.nombre.text = c.nombre
+        t.numero.text = when {
+            c.soloAntena -> "📡 ${c.numero}"
+            c.antena -> "📡 ${c.numero}"
+            else -> "🌐 ${c.numero}"
+        }
+        t.etiqueta.text = if (c.soloAntena) "🔒" else ""
+
+        t.iniciales.text = inicialesDe(c.nombre)
+        t.iniciales.visibility = View.VISIBLE
+        val logo = c.logo
+        if (logo == null) {
+            t.logo.dispose()
+            t.logo.setImageDrawable(null)
+        } else {
+            t.logo.load(logo) {
+                crossfade(true)
+                listener(
+                    onSuccess = { _, _ -> t.iniciales.visibility = View.INVISIBLE },
+                    onError = { _, _ -> t.iniciales.visibility = View.VISIBLE },
+                )
+            }
+        }
+        t.itemView.scaleX = if (t.itemView.isFocused) 1.1f else 1f
+        t.itemView.scaleY = t.itemView.scaleX
     }
 
-    override fun getItemCount() = entradas.size
+    override fun getItemCount() = canales.size
 }

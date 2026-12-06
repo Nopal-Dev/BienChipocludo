@@ -1,98 +1,278 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  La pantalla de la tele mide 960x540dp en cualquier Fire TV (1080p o 4K),
+  así que las posiciones son fijas.
+  "inicio" es la pantalla de catálogo; "marcoVideo" es la vista previa, que se
+  hace pantalla completa al elegir un canal.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/raiz"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/negro">
+    android:background="@drawable/fondo_chipo">
 
-    <androidx.media3.ui.PlayerView
-        android:id="@+id/reproductor"
+    <FrameLayout
+        android:id="@+id/inicio"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:focusable="false"
-        android:keepScreenOn="true"
-        app:resize_mode="fit"
-        app:show_buffering="when_playing"
-        app:use_controller="false" />
+        android:layout_height="match_parent">
 
-    <!-- Aviso al centro: cargando, errores -->
-    <TextView
-        android:id="@+id/aviso"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="#CC000000"
-        android:gravity="center"
-        android:maxWidth="640dp"
-        android:padding="20dp"
-        android:textColor="@color/texto"
-        android:textSize="20sp"
-        android:visibility="gone" />
+        <!-- Encabezado -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginStart="40dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginEnd="36dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-    <!-- Cartel del canal actual (arriba a la derecha) -->
-    <LinearLayout
-        android:id="@+id/cartel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_margin="32dp"
-        android:background="#CC000000"
-        android:orientation="vertical"
-        android:padding="16dp"
-        android:visibility="gone">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/cartel_numero"
-            android:layout_width="wrap_content"
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="casual"
+                    android:text="@string/app_name"
+                    android:textColor="@color/uva"
+                    android:textSize="32sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/subtitulo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="-4dp"
+                    android:fontFamily="casual"
+                    android:text="tele abierta bien chida ✨📺💖"
+                    android:textColor="@color/uva_suave"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <EditText
+                android:id="@+id/buscador"
+                android:layout_width="300dp"
+                android:layout_height="48dp"
+                android:background="@drawable/buscador"
+                android:hint="🔎  Busca por nombre o número"
+                android:imeOptions="actionSearch|flagNoExtractUi"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:textColor="@color/uva"
+                android:textColorHint="@color/uva_suave"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/botonActualizar"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/pildora"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="⬇ Actualizar"
+                android:textColor="@color/texto_pildora"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/botonAjustes"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/pildora"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="⚙"
+                android:textColor="@color/texto_pildora"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <!-- Info del canal en la vista previa -->
+        <LinearLayout
+            android:layout_width="400dp"
             android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:textColor="@color/acento"
-            android:textSize="40sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="40dp"
+            android:layout_marginTop="352dp"
+            android:background="@drawable/tarjeta_info"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-        <TextView
-            android:id="@+id/cartel_nombre"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:textColor="@color/texto"
-            android:textSize="22sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/cartel_fuente"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:textColor="@color/texto_suave"
-            android:textSize="14sp" />
-    </LinearLayout>
+                <TextView
+                    android:id="@+id/infoNumero"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/insignia"
+                    android:paddingStart="10dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="2dp"
+                    android:textColor="@color/chicle"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
 
-    <!-- Panel de canales (izquierda) -->
-    <LinearLayout
-        android:id="@+id/panel"
-        android:layout_width="420dp"
-        android:layout_height="match_parent"
-        android:background="@color/panel"
-        android:orientation="vertical"
-        android:paddingStart="24dp"
-        android:paddingTop="32dp"
-        android:paddingEnd="16dp"
-        android:visibility="gone">
+                <TextView
+                    android:id="@+id/infoNombre"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="¡Hola! 💕"
+                    android:textColor="@color/uva"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:text="@string/app_name"
-            android:textColor="@color/texto"
-            android:textSize="26sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/infoDetalle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Muévete por los canales para ver una probadita"
+                android:textColor="@color/uva_suave"
+                android:textSize="15sp" />
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="OK = verlo en grande · ▲▼ en grande = cambiar canal"
+                android:textColor="@color/uva_suave"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Rejilla de canales -->
         <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/lista"
+            android:id="@+id/rejilla"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:layout_marginStart="456dp"
+            android:layout_marginTop="100dp"
+            android:layout_marginEnd="20dp"
+            android:clipChildren="false"
             android:clipToPadding="false"
-            android:paddingBottom="32dp" />
-    </LinearLayout>
+            android:paddingStart="8dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="40dp" />
+
+        <TextView
+            android:id="@+id/sinResultados"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="560dp"
+            android:layout_marginTop="240dp"
+            android:fontFamily="casual"
+            android:text="No encontré ese canal 🥺"
+            android:textColor="@color/uva"
+            android:textSize="22sp"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Video: vista previa redondita, o pantalla completa -->
+    <FrameLayout
+        android:id="@+id/marcoVideo"
+        android:layout_width="400dp"
+        android:layout_height="225dp"
+        android:layout_marginStart="40dp"
+        android:layout_marginTop="112dp"
+        android:background="@drawable/marco_video">
+
+        <androidx.media3.ui.PlayerView
+            android:id="@+id/reproductor"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:focusable="false"
+            android:keepScreenOn="true"
+            app:resize_mode="fit"
+            app:show_buffering="when_playing"
+            app:surface_type="texture_view"
+            app:use_controller="false" />
+
+        <TextView
+            android:id="@+id/aviso"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:maxWidth="640dp"
+            android:padding="16dp"
+            android:text="📺"
+            android:textColor="@color/texto"
+            android:textSize="18sp" />
+
+        <!-- Cartel del canal (solo en pantalla completa) -->
+        <LinearLayout
+            android:id="@+id/cartel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_margin="32dp"
+            android:background="@drawable/tarjeta_info"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/cartelLogo"
+                android:layout_width="96dp"
+                android:layout_height="56dp"
+                android:layout_marginEnd="14dp"
+                android:background="@drawable/zona_logo"
+                android:importantForAccessibility="no"
+                android:padding="6dp"
+                android:scaleType="fitCenter" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/cartelNumero"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/chicle"
+                    android:textSize="30sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/cartelNombre"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/uva"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/cartelFuente"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/uva_suave"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

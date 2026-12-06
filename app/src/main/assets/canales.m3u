@@ -1,27 +1,113 @@
 #EXTM3U
-# Canales de televisión abierta que sus propias televisoras transmiten gratis por internet.
-# Para agregar o quitar canales: edita este archivo y vuelve a subir el proyecto a GitHub
-# (el APK se recompila solo), o usa una lista M3U extra desde Ajustes en la app.
-# Las direcciones las cambian de vez en cuando las televisoras; si uno deja de funcionar,
-# búscalo actualizado en https://github.com/iptv-org/iptv/blob/master/streams/mx.m3u
+# Canales de BienChipocludo.
+#
+# - Los que tienen URL de internet son señales que las propias televisoras (o sus
+#   distribuidores oficiales) transmiten gratis.
+# - Los que dicen "antena:" son canales que solo se ven gratis por antena. La app los
+#   busca en tu sintonizador HDHomeRun usando el número (tvg-chno) o las palabras de
+#   antena-claves. Si no tienes sintonizador, la tarjeta te explica cómo verlos.
+#
+# tvg-chno = número del canal (para los nacionales, el mismo de la tele).
+# Para agregar canales: copia un bloque, cambia nombre/URL y haz git push.
+# Si uno deja de funcionar, busca su dirección nueva en
+# https://github.com/iptv-org/iptv/blob/master/streams/mx.m3u
 
-#EXTINF:-1 group-title="Cultura",Canal Once
-https://vivo.canaloncelive.tv/securepkgr3/oncemexico/playlist.m3u8
+# ---------- Los grandes ----------
+#EXTINF:-1 tvg-chno="2.1" tvg-logo="https://i.imgur.com/g5ShxZ7.png" group-title="Televisa" antena-claves="estrellas|xew",Las Estrellas
+antena:
 
-#EXTINF:-1 group-title="Cultura",Canal 22
-https://5fc584f3f19c9.streamlock.net/canal22/smil:canal22.smil/playlist.m3u8
+#EXTINF:-1 tvg-chno="5.1" tvg-logo="https://i.imgur.com/uZdVSoW.png" group-title="Televisa" antena-claves="canal 5|canal5|xhgc",Canal 5
+antena:
 
-#EXTINF:-1 group-title="Educativo",Ingenio TV
-https://aprende-usea.streaming.media.azure.net/9317ea3f-03a0-4266-9292-ac97a0e41c4d/output-20230609-123537-manifest.ism/manifest(format=m3u8-cmaf).m3u8
+#EXTINF:-1 tvg-chno="9.1" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/02/Nueve_%282018_logo%29.png/960px-Nueve_%282018_logo%29.png" group-title="Televisa" antena-claves="nu9ve|nueve|xeq",Nu9ve
+antena:
 
-#EXTINF:-1 group-title="Noticias",Canal del Congreso
-https://ccstreaming.packet.mx/WebRTCAppEE/streams/45.1_kd5oiNTTWO0gEOFc431277834.m3u8
+#EXTINF:-1 tvg-chno="1.1" tvg-logo="https://i.imgur.com/rRxgBtI.png" group-title="TV Azteca",Azteca Uno
+https://azt-oo.otteravision.com/out/v1/da53d7d388be437e92bf8f464018eb48/index.m3u8
 
-#EXTINF:-1 group-title="Cultura",Capital 21
-https://video.cdmx.gob.mx/redes/stream.m3u8
+#EXTINF:-1 tvg-chno="7.1" tvg-logo="https://i.imgur.com/UtFXjIn.png" group-title="TV Azteca" antena-claves="azteca 7|azteca7|xhimt",Azteca 7
+antena:
 
-#EXTINF:-1 group-title="Noticias",ADN 40
+#EXTINF:-1 tvg-logo="https://upload.wikimedia.org/wikipedia/commons/e/eb/Azteca_Internacional_logo_2023.png" group-title="TV Azteca",Azteca Internacional
+https://azt-mun.otteravision.com/azt/mun/mun.m3u8
+
+#EXTINF:-1 tvg-chno="1.2" tvg-logo="https://i.imgur.com/Og17U9N.png" group-title="TV Azteca",ADN 40
 https://mdstrm.com/live-stream-playlist/60b578b060947317de7b57ac.m3u8
 
-#EXTINF:-1 group-title="Entretenimiento",Imagen TV
+#EXTINF:-1 tvg-logo="https://match-images.icdb.tv/5913207f2494844101287828e87625eb.jpg" group-title="TV Azteca",Azteca Deportes Network
+https://live-manifest.production-public.tubi.io/live/6bf131c3-d664-424c-93c9-49188a788980/playlist.m3u8
+
+#EXTINF:-1 tvg-chno="3.1" tvg-logo="https://i.imgur.com/lKrRvtS.png" group-title="Imagen",Imagen TV
 https://igd-it-runtime.otteravision.com/igd/it/it.m3u8
+
+# ---------- Públicos y culturales ----------
+#EXTINF:-1 tvg-chno="11.1" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/2/2b/Canal_Once_logo_2025.png" group-title="Cultura",Canal Once
+https://vivo.canaloncelive.tv/securepkgr3/oncemexico/playlist.m3u8
+
+#EXTINF:-1 tvg-chno="22.1" tvg-logo="https://i.imgur.com/6qiYvhe.png" group-title="Cultura",Canal 22
+https://5fc584f3f19c9.streamlock.net/canal22/smil:canal22.smil/playlist.m3u8
+
+#EXTINF:-1 tvg-chno="14.2" tvg-logo="https://i.imgur.com/pAppH1M.png" group-title="Educativo",Ingenio TV
+https://aprende-usea.streaming.media.azure.net/9317ea3f-03a0-4266-9292-ac97a0e41c4d/output-20230609-123537-manifest.ism/manifest(format=m3u8-cmaf).m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/r7czgOc.png" group-title="Educativo",Canal 15 ILCE
+https://live-ilce.ovp-vivaro.digital/ovp-origin-abr/ngrp:6359ef999f3fb_all/playlist.m3u8
+
+#EXTINF:-1 tvg-chno="45.1" tvg-logo="https://i.imgur.com/xAC6gQO.png" group-title="Noticias",Canal del Congreso
+https://ccstreaming.packet.mx/WebRTCAppEE/streams/45.1_kd5oiNTTWO0gEOFc431277834.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/zyAS1hk.png" group-title="Noticias",Justicia TV
+https://live-scjn.ovp-vivaro.digital/ovp-origin/638a22b47746d/playlist.m3u8
+
+#EXTINF:-1 tvg-chno="21.1" tvg-logo="https://i.imgur.com/8ign49i.png" group-title="Cultura",Capital 21
+https://video.cdmx.gob.mx/redes/stream.m3u8
+
+# ---------- Noticias y entretenimiento ----------
+#EXTINF:-1 tvg-logo="https://i.imgur.com/y0a0xwY.png" group-title="Noticias",TeleFórmula
+https://mdstrm.com/live-stream-playlist/62f2c855f7981b5a5a2d8763.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/AAlSJfz.png" group-title="Monterrey",Teleritmo
+https://mdstrm.com/live-stream-playlist/57b4dc126338448314449d0c.m3u8
+
+#EXTINF:-1 tvg-logo="https://iili.io/J1kV1Bn.png" group-title="Deportes",ITV Deportes
+https://thm-it-roku.otteravision.com/thm/it/it.m3u8
+
+#EXTINF:-1 tvg-logo="https://gia.tv/streams/pptv/211465.png" group-title="Entretenimiento",El Chavo TV
+https://183.giatvcdn.com/giatvplayout7/giatv-211465/playlist.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/XOJzlfS.png" group-title="Entretenimiento",Pánico
+https://oly-ftvpc.otteravision.com/oly/ftvpc/ftvpc.m3u8
+
+# ---------- Estatales y universitarios ----------
+#EXTINF:-1 tvg-logo="https://i.imgur.com/TAjbaml.png" group-title="Estatales",Mexiquense TV
+https://5e50264bd6766.streamlock.net/mexiquense/videomexiquense/playlist.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/N4meE8I.png" group-title="Estatales",Jalisco TV
+https://video0.rogohosting.com:19360/sisjalisciense/sisjalisciense.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/RRckCvf.png" group-title="Estatales",RTQ Querétaro
+https://59d39900ebfb8.streamlock.net/rytqrolive/rytqrolive/chunklist.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/Of044Jx.png" group-title="Estatales",TV Cuatro Guanajuato
+https://5f1af61612fb5.streamlock.net/tv4/tv4.smil/.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/klhTyDU.png" group-title="Estatales",Telemax Sonora
+https://s5.mexside.net:1936/telemax/telemax/playlist.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/dw6puHC.png" group-title="Estatales",Canal 10 Chiapas
+https://5ca9af4645e15.streamlock.net/chiapas/videochiapas/playlist.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/H34quHQ.png" group-title="Estatales",Canal 10 Durango
+https://5e50264bd6766.streamlock.net/canal10durango/videocanal10durango/playlist.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/hHrIn0r.png" group-title="Universidades",TV BUAP
+https://tvenvivo.buap.mx/livestream/stream/index.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/QKvINA6.png" group-title="Universidades",UDG TV
+https://liveos.bytecazt.com/udgtv/streams/cfprivq23akg00a7ke2g_d306m7q9io6g00fsq3cg_.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/brCSiGh.png" group-title="Universidades",UAA TV
+https://5fe2654d6127d.streamlock.net/uaa2/videouaa2/playlist.m3u8
+
+#EXTINF:-1 tvg-logo="https://i.imgur.com/7ixWRId.png" group-title="Universidades",Unison TV
+https://stream.unison.mx/hls/unisontvatem.m3u8

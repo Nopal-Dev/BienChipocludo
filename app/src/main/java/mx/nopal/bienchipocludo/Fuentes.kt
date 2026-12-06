@@ -4,6 +4,7 @@ import org.json.JSONArray
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
 
 /** Un canal, venga de la antena (HDHomeRun) o de internet (lista M3U). */
 data class Canal(
@@ -12,19 +13,37 @@ data class Canal(
     val url: String,
     val grupo: String,
     val antena: Boolean,
-)
+    val logo: String? = null,
+    /** Palabras para reconocer este canal en la antena (solo tarjetas "antena:"). */
+    val claves: List<String> = emptyList(),
+) {
+    /** Tarjeta de un canal que solo existe por antena y no se encontró en el sintonizador. */
+    val soloAntena: Boolean get() = url.startsWith("antena:")
+}
+
+/** Quita acentos y pasa a minúsculas, para buscar y comparar nombres. */
+fun normalizar(texto: String): String =
+    Normalizer.normalize(texto, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase()
+        .trim()
 
 /** Todo lo que tiene que ver con conseguir la lista de canales. Llamar desde un hilo de fondo. */
 object Fuentes {
 
-    private const val AGENTE = "BienChipocludo/1.0 (Android TV)"
+    const val AGENTE = "BienChipocludo/1.0 (Android TV)"
 
-    fun descargarTexto(direccion: String, tiempoMs: Int = 8000): String {
+    fun abrir(direccion: String, tiempoMs: Int = 8000): HttpURLConnection {
         val con = URL(direccion).openConnection() as HttpURLConnection
         con.connectTimeout = tiempoMs
         con.readTimeout = tiempoMs
         con.instanceFollowRedirects = true
         con.setRequestProperty("User-Agent", AGENTE)
+        return con
+    }
+
+    fun descargarTexto(direccion: String, tiempoMs: Int = 8000): String {
+        val con = abrir(direccion, tiempoMs)
         try {
             val codigo = con.responseCode
             if (codigo !in 200..299) throw IOException("HTTP $codigo")
@@ -92,21 +111,54 @@ object Fuentes {
     private fun numeroMayor(n: String) = n.substringBefore('.').toIntOrNull() ?: Int.MAX_VALUE
     private fun numeroMenor(n: String) = n.substringAfter('.', "0").toIntOrNull() ?: 0
 
+    /**
+     * Junta antena + internet:
+     * - Las tarjetas "antena:" se cambian por el canal real del sintonizador si lo encuentra
+     *   (con su logo bonito); si no, se quedan como tarjeta informativa.
+     * - A los canales de antena sin logo les busca uno en la lista de internet por nombre.
+     */
+    fun combinar(antena: List<Canal>, internet: List<Canal>): List<Canal> {
+        val usados = mutableSetOf<Canal>()
+        val resultado = mutableListOf<Canal>()
+
+        fun coincide(a: Canal, tarjeta: Canal): Boolean {
+            if (a.numero == tarjeta.numero && tarjeta.numero.contains('.')) return true
+            val n = normalizar(a.nombre)
+            if (tarjeta.claves.any { it.isNotBlank() && n.contains(normalizar(it)) }) return true
+            return n == normalizar(tarjeta.nombre)
+        }
+
+        val conLogo = antena.map { a ->
+            val pareja = internet.firstOrNull { coincide(a, it) }
+            if (pareja != null && a.logo == null) a.copy(logo = pareja.logo, nombre = pareja.nombre) else a
+        }
+        resultado += conLogo
+
+        for (c in internet) {
+            if (c.soloAntena) {
+                val enAntena = antena.any { coincide(it, c) }
+                if (enAntena || c in usados) continue
+            }
+            usados += c
+            resultado += c
+        }
+        return resultado
+    }
+
     // ---------------------------------------------------------------- Internet (M3U)
 
     private val atributo = Regex("""([A-Za-z0-9_-]+)="([^"]*)"""")
 
     /**
      * Lee una lista M3U/M3U8 del tipo:
-     *   #EXTINF:-1 tvg-logo="..." group-title="Cultura",Canal 22
+     *   #EXTINF:-1 tvg-chno="22.1" tvg-logo="..." group-title="Cultura",Canal 22
      *   https://.../playlist.m3u8
      * Los canales sin tvg-chno se numeran desde [numeroInicial].
      */
     fun leerM3u(texto: String, numeroInicial: Int): List<Canal> {
         val res = mutableListOf<Canal>()
         var nombre: String? = null
-        var grupo = ""
-        var chno: String? = null
+        var mapa: Map<String, String> = emptyMap()
         var siguiente = numeroInicial
 
         for (cruda in texto.lineSequence()) {
@@ -118,22 +170,27 @@ object Fuentes {
                     val coma = comaFueraDeComillas(cuerpo)
                     val attrs = if (coma >= 0) cuerpo.substring(0, coma) else cuerpo
                     nombre = if (coma >= 0) cuerpo.substring(coma + 1).trim() else "Canal"
-                    val mapa = atributo.findAll(attrs)
+                    mapa = atributo.findAll(attrs)
                         .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
-                    grupo = mapa["group-title"] ?: ""
-                    chno = mapa["tvg-chno"]
                 }
                 linea.startsWith("#") -> Unit
                 else -> {
                     val n = nombre
                     if (n != null) {
-                        val c = chno
-                        val numero = if (!c.isNullOrBlank()) c else (siguiente++).toString()
-                        res += Canal(numero, n.ifBlank { "Canal" }, linea, grupo.ifBlank { "Internet" }, false)
+                        val chno = mapa["tvg-chno"]
+                        val numero = if (!chno.isNullOrBlank()) chno else (siguiente++).toString()
+                        res += Canal(
+                            numero = numero,
+                            nombre = n.ifBlank { "Canal" },
+                            url = linea,
+                            grupo = mapa["group-title"].orEmpty().ifBlank { "Internet" },
+                            antena = false,
+                            logo = mapa["tvg-logo"]?.takeIf { it.isNotBlank() },
+                            claves = mapa["antena-claves"].orEmpty().split('|').filter { it.isNotBlank() },
+                        )
                     }
                     nombre = null
-                    grupo = ""
-                    chno = null
+                    mapa = emptyMap()
                 }
             }
         }

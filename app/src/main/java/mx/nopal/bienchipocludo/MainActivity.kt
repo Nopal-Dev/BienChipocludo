@@ -1,13 +1,26 @@
 package mx.nopal.bienchipocludo
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,22 +39,25 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Pantalla única: el video ocupa todo y encima van el panel de canales,
- * el cartel del canal y los avisos.
+ * Dos modos:
+ *  - INICIO: catálogo con tarjetas, buscador y vista previa en vivo del canal enfocado.
+ *  - COMPLETO: el video en pantalla completa.
  *
- * Control remoto (sin panel):  ▲/▼ cambia canal · OK o ◄ abre la lista ·
- *                              ► muestra el canal · ☰ ajustes · Atrás sale
- * Con el panel abierto:        ▲/▼ moverse · OK ver canal · Atrás o ► cerrar
+ * Control en pantalla completa: ▲/▼ cambia canal · OK/◄/► muestra el canal ·
+ *                               Atrás regresa al catálogo · ☰ ajustes
  */
 @OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
+
+    private enum class Modo { INICIO, COMPLETO }
 
     companion object {
         private const val K_IP = "ip_hdhr"
@@ -49,13 +65,24 @@ class MainActivity : AppCompatActivity() {
         private const val K_TRANSCODE = "transcode"
         private const val K_ULTIMO = "ultimo"
         private const val NUMERO_INICIAL_INTERNET = 101
+        private const val PAQUETE_VIX = "com.univision.prendetv"
+        private const val VOLUMEN_PREVIA = 0.6f
     }
 
+    private lateinit var inicio: View
+    private lateinit var marcoVideo: FrameLayout
     private lateinit var vistaVideo: PlayerView
-    private lateinit var panel: View
-    private lateinit var lista: RecyclerView
     private lateinit var aviso: TextView
+    private lateinit var rejilla: RecyclerView
+    private lateinit var buscador: EditText
+    private lateinit var botonActualizar: TextView
+    private lateinit var botonAjustes: TextView
+    private lateinit var sinResultados: TextView
+    private lateinit var infoNumero: TextView
+    private lateinit var infoNombre: TextView
+    private lateinit var infoDetalle: TextView
     private lateinit var cartel: View
+    private lateinit var cartelLogo: ImageView
     private lateinit var cartelNumero: TextView
     private lateinit var cartelNombre: TextView
     private lateinit var cartelFuente: TextView
@@ -64,50 +91,79 @@ class MainActivity : AppCompatActivity() {
 
     private var reproductor: ExoPlayer? = null
     private var canales: List<Canal> = emptyList()
-    private var indice = -1
+    private var actual: Canal? = null          // lo que se está reproduciendo
+    private var modo = Modo.INICIO
     private var reintentos = 0
+    private var versionNueva: Actualizador.Version? = null
 
     private val manejador = Handler(Looper.getMainLooper())
     private val ocultarCartel = Runnable { cartel.visibility = View.GONE }
-    private val cambioPendiente = Runnable {
-        reintentos = 0
-        reproducir(indice, mostrar = false)
-    }
+    private var previaPendiente: Canal? = null
+    private val mostrarPrevia = Runnable { previaPendiente?.let { ponerEnVideo(it) } }
 
-    private val panelVisible get() = panel.visibility == View.VISIBLE
+    // ================================================================ Ciclo de vida
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        inicio = findViewById(R.id.inicio)
+        marcoVideo = findViewById(R.id.marcoVideo)
         vistaVideo = findViewById(R.id.reproductor)
-        panel = findViewById(R.id.panel)
-        lista = findViewById(R.id.lista)
         aviso = findViewById(R.id.aviso)
+        rejilla = findViewById(R.id.rejilla)
+        buscador = findViewById(R.id.buscador)
+        botonActualizar = findViewById(R.id.botonActualizar)
+        botonAjustes = findViewById(R.id.botonAjustes)
+        sinResultados = findViewById(R.id.sinResultados)
+        infoNumero = findViewById(R.id.infoNumero)
+        infoNombre = findViewById(R.id.infoNombre)
+        infoDetalle = findViewById(R.id.infoDetalle)
         cartel = findViewById(R.id.cartel)
-        cartelNumero = findViewById(R.id.cartel_numero)
-        cartelNombre = findViewById(R.id.cartel_nombre)
-        cartelFuente = findViewById(R.id.cartel_fuente)
+        cartelLogo = findViewById(R.id.cartelLogo)
+        cartelNumero = findViewById(R.id.cartelNumero)
+        cartelNombre = findViewById(R.id.cartelNombre)
+        cartelFuente = findViewById(R.id.cartelFuente)
         prefs = getSharedPreferences("tele", MODE_PRIVATE)
 
-        adaptador = AdaptadorCanales { pos -> elegirEntrada(pos) }
-        lista.layoutManager = LinearLayoutManager(this)
-        lista.adapter = adaptador
-        actualizarLista()
+        // Esquinas redondas en la vista previa
+        marcoVideo.outlineProvider = ViewOutlineProvider.BACKGROUND
+        marcoVideo.clipToOutline = true
+
+        adaptador = AdaptadorCanales(alEnfocar = ::alEnfocar, alElegir = ::alElegir)
+        rejilla.layoutManager = GridLayoutManager(this, 3)
+        rejilla.adapter = adaptador
+        rejilla.itemAnimator = null
+
+        buscador.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = filtrar(s?.toString().orEmpty())
+        })
+        buscador.setOnEditorActionListener { _, accion, _ ->
+            if (accion == EditorInfo.IME_ACTION_SEARCH || accion == EditorInfo.IME_ACTION_DONE) {
+                ocultarTeclado()
+                enfocarTarjeta(0)
+                true
+            } else false
+        }
+        botonActualizar.setOnClickListener { buscarActualizacion(silencioso = false) }
+        botonAjustes.setOnClickListener { abrirAjustes() }
 
         recargar()
+        buscarActualizacion(silencioso = true)
     }
 
     override fun onStart() {
         super.onStart()
         crearReproductor()
-        if (indice >= 0) reproducir(indice, mostrar = false)
+        actual?.let { reproducir(it) }
     }
 
     override fun onStop() {
         super.onStop()
-        manejador.removeCallbacks(cambioPendiente)
+        manejador.removeCallbacks(mostrarPrevia)
         vistaVideo.player = null
         reproductor?.release()
         reproductor = null
@@ -118,7 +174,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------- Reproductor
+    // ================================================================ Reproductor
 
     private fun crearReproductor() {
         if (reproductor != null) return
@@ -141,6 +197,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         p.playWhenReady = true
+        p.volume = if (modo == Modo.COMPLETO) 1f else VOLUMEN_PREVIA
         vistaVideo.player = p
         reproductor = p
     }
@@ -151,24 +208,25 @@ class MainActivity : AppCompatActivity() {
             url.contains("format=m3u8")
     }
 
-    private fun reproducir(i: Int, mostrar: Boolean = true) {
-        if (canales.isEmpty()) return
-        val n = canales.size
-        indice = ((i % n) + n) % n
-        val c = canales[indice]
+    private fun reproducir(c: Canal) {
+        if (c.soloAntena) return
+        actual = c
         prefs.edit().putString(K_ULTIMO, c.url).apply()
-        adaptador.actual = indice
 
         val item = MediaItem.Builder().setUri(c.url)
         if (esHls(c.url)) item.setMimeType(MimeTypes.APPLICATION_M3U8)
-
         reproductor?.let {
             it.setMediaItem(item.build())
             it.prepare()
             it.play()
         }
-        aviso.visibility = View.GONE
-        if (mostrar) mostrarCartel(c)
+        mostrarAviso("Cargando ${c.nombre}… 💫")
+    }
+
+    private fun detener() {
+        reproductor?.stop()
+        reproductor?.clearMediaItems()
+        actual = null
     }
 
     private fun alFallar(error: PlaybackException) {
@@ -178,45 +236,38 @@ class MainActivity : AppCompatActivity() {
             p.prepare()
             return
         }
-        val c = canales.getOrNull(indice) ?: return
+        val c = actual ?: return
         if (reintentos < 2) {
             reintentos++
-            mostrarAviso("Reconectando ${c.nombre}…")
-            manejador.postDelayed({
-                if (canales.getOrNull(indice) == c) reproducir(indice, mostrar = false)
-            }, 3000)
+            mostrarAviso("Reconectando ${c.nombre}… 🔄")
+            manejador.postDelayed({ if (actual == c) reproducir(c) }, 3000)
             return
         }
         reintentos = 0
         val pista = if (c.antena) {
-            "\n\nSi es de antena y no se ve, puede que el canal use video MPEG-2. " +
-                "Si tu HDHomeRun es modelo EXTEND, prueba ☰ Ajustes → Transcodificar = mobile."
+            "\nPuede que use video MPEG-2. Si tu HDHomeRun es EXTEND, prueba ⚙ → Transcodificar = mobile."
         } else {
-            "\n\nEl canal puede estar fuera del aire o haber cambiado de dirección."
+            "\nPuede estar fuera del aire o haber cambiado de dirección."
         }
-        mostrarAviso("No se pudo reproducir ${c.nombre}\n(${error.errorCodeName})$pista")
+        mostrarAviso("😿 No se pudo ver ${c.nombre}$pista")
     }
 
-    // ---------------------------------------------------------------- Canales
+    // ================================================================ Canales
 
     private fun recargar() {
-        mostrarAviso("Buscando canales…")
+        mostrarAviso("Buscando canales… 🔍")
         lifecycleScope.launch {
             val (nuevos, avisos) = cargarTodo()
             canales = nuevos
-            actualizarLista()
+            filtrar(buscador.text.toString())
 
-            if (canales.isEmpty()) {
-                mostrarAviso(
-                    "No encontré canales.\n" + avisos.joinToString("\n") +
-                        "\n\nPresiona OK para abrir el menú."
-                )
-                return@launch
-            }
             val ultimo = prefs.getString(K_ULTIMO, null)
-            val i = canales.indexOfFirst { it.url == ultimo }.coerceAtLeast(0)
-            reintentos = 0
-            reproducir(i)
+            val elegido = canales.firstOrNull { it.url == ultimo }
+                ?: canales.firstOrNull { !it.soloAntena }
+            val pos = adaptador.canales.indexOf(elegido).coerceAtLeast(0)
+            if (modo == Modo.INICIO) enfocarTarjeta(pos)
+            if (elegido != null) ponerEnVideo(elegido) else mostrarAviso("No encontré canales 🥺")
+
             if (avisos.isNotEmpty()) {
                 Toast.makeText(this@MainActivity, avisos.joinToString("\n"), Toast.LENGTH_LONG).show()
             }
@@ -235,14 +286,14 @@ class MainActivity : AppCompatActivity() {
         val lineups = if (ipManual.isNotEmpty()) {
             listOf(Fuentes.lineupDesdeIp(ipManual))
         } else {
-            // Si no hay sintonizador o falla la búsqueda, simplemente no hay canales de antena.
+            // Sin sintonizador simplemente no hay canales de antena.
             try { Fuentes.buscarHdhomerun() } catch (e: Exception) { emptyList() }
         }
         for (l in lineups) {
             try {
                 antena += Fuentes.canalesHdhomerun(l, transcode)
             } catch (e: Exception) {
-                avisos += "HDHomeRun: no responde (${e.message})"
+                avisos += "HDHomeRun no responde (${e.message})"
             }
         }
 
@@ -263,48 +314,119 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        Pair(Fuentes.ordenar(antena) + internet, avisos)
+        Pair(Fuentes.combinar(antena, internet), avisos)
     }
 
-    private fun actualizarLista() {
-        val filas = canales.map {
-            Entrada(it.numero, it.nombre, if (it.antena) "Antena" else it.grupo)
-        } + listOf(
-            Entrada("↻", "Recargar canales", "Busca otra vez el sintonizador y las listas"),
-            Entrada("☰", "Ajustes", "HDHomeRun, lista M3U, transcodificar"),
-        )
-        adaptador.entradas = filas
-        adaptador.actual = indice
+    private fun filtrar(texto: String) {
+        val q = normalizar(texto)
+        val lista = if (q.isEmpty()) canales else canales.filter { c ->
+            normalizar(c.nombre).contains(q) ||
+                normalizar(c.grupo).contains(q) ||
+                c.numero.startsWith(q) ||
+                c.numero.replace(".", "").startsWith(q.replace(".", ""))
+        }
+        adaptador.canales = lista
+        sinResultados.visibility = if (lista.isEmpty() && canales.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun elegirEntrada(pos: Int) {
-        when {
-            pos < canales.size -> {
-                manejador.removeCallbacks(cambioPendiente)
-                reintentos = 0
-                reproducir(pos)
-                ocultarPanel()
-            }
-            pos == canales.size -> {
-                ocultarPanel()
-                recargar()
-            }
-            else -> abrirAjustes()
+    private fun enfocarTarjeta(pos: Int) {
+        if (adaptador.itemCount == 0) return
+        val p = pos.coerceIn(0, adaptador.itemCount - 1)
+        rejilla.scrollToPosition(p)
+        rejilla.post {
+            rejilla.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus()
+                ?: rejilla.requestFocus()
         }
     }
 
-    private fun cambiar(direccion: Int) {
-        if (canales.isEmpty()) return
-        val n = canales.size
-        indice = (((indice + direccion) % n) + n) % n
-        adaptador.actual = indice
-        mostrarCartel(canales[indice])
-        // Espera un momento por si sigues cambiando (zapping rápido).
-        manejador.removeCallbacks(cambioPendiente)
-        manejador.postDelayed(cambioPendiente, 400)
+    private fun alEnfocar(c: Canal) {
+        infoNumero.text = c.numero
+        infoNombre.text = c.nombre
+        infoDetalle.text = when {
+            c.soloAntena -> "📡 Solo por antena · ${c.grupo}"
+            c.antena -> "📡 Antena (HDHomeRun)"
+            else -> "🌐 Internet · ${c.grupo}"
+        }
+        // Espera tantito antes de cambiar la vista previa, por si sigues moviéndote.
+        previaPendiente = c
+        manejador.removeCallbacks(mostrarPrevia)
+        manejador.postDelayed(mostrarPrevia, 650)
     }
 
-    // ---------------------------------------------------------------- Interfaz
+    private fun alElegir(c: Canal) {
+        manejador.removeCallbacks(mostrarPrevia)
+        if (c.soloAntena) {
+            explicarSoloAntena(c)
+            return
+        }
+        if (actual != c) {
+            reintentos = 0
+            reproducir(c)
+        }
+        entrarPantallaCompleta()
+    }
+
+    /** Pone el canal en el recuadro de video (vista previa o pantalla completa). */
+    private fun ponerEnVideo(c: Canal) {
+        if (c.soloAntena) {
+            detener()
+            mostrarAviso("📡 ${c.nombre} llega por antena\nOK para ver cómo")
+            return
+        }
+        if (actual != c) {
+            reintentos = 0
+            reproducir(c)
+        }
+    }
+
+    /** Siguiente / anterior canal que sí se pueda ver. */
+    private fun cambiar(direccion: Int) {
+        val visibles = canales.filter { !it.soloAntena }
+        if (visibles.isEmpty()) return
+        val i = visibles.indexOf(actual)
+        val n = visibles.size
+        val sig = visibles[(((if (i < 0) 0 else i + direccion) % n) + n) % n]
+        reintentos = 0
+        reproducir(sig)
+        mostrarCartel(sig)
+    }
+
+    // ================================================================ Modos
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun entrarPantallaCompleta() {
+        modo = Modo.COMPLETO
+        ocultarTeclado()
+        inicio.visibility = View.GONE
+        marcoVideo.layoutParams = (marcoVideo.layoutParams as FrameLayout.LayoutParams).apply {
+            width = FrameLayout.LayoutParams.MATCH_PARENT
+            height = FrameLayout.LayoutParams.MATCH_PARENT
+            setMargins(0, 0, 0, 0)
+        }
+        marcoVideo.clipToOutline = false
+        marcoVideo.setBackgroundColor(Color.BLACK)
+        reproductor?.volume = 1f
+        actual?.let { mostrarCartel(it) }
+    }
+
+    private fun salirDePantallaCompleta() {
+        modo = Modo.INICIO
+        cartel.visibility = View.GONE
+        marcoVideo.layoutParams = (marcoVideo.layoutParams as FrameLayout.LayoutParams).apply {
+            width = dp(400)
+            height = dp(225)
+            setMargins(dp(40), dp(112), 0, 0)
+        }
+        marcoVideo.setBackgroundResource(R.drawable.marco_video)
+        marcoVideo.clipToOutline = true
+        inicio.visibility = View.VISIBLE
+        reproductor?.volume = VOLUMEN_PREVIA
+        val pos = adaptador.canales.indexOf(actual)
+        enfocarTarjeta(if (pos >= 0) pos else 0)
+    }
+
+    // ================================================================ Interfaz
 
     private fun mostrarAviso(texto: String) {
         aviso.text = texto
@@ -314,24 +436,47 @@ class MainActivity : AppCompatActivity() {
     private fun mostrarCartel(c: Canal) {
         cartelNumero.text = c.numero
         cartelNombre.text = c.nombre
-        cartelFuente.text = if (c.antena) "Antena · HDHomeRun" else "Internet · ${c.grupo}"
+        cartelFuente.text = if (c.antena) "📡 Antena" else "🌐 ${c.grupo}"
+        cartelLogo.background.mutate().let { (it as? android.graphics.drawable.GradientDrawable)?.setColor(colorDe(c)) }
+        if (c.logo != null) cartelLogo.load(c.logo) else cartelLogo.setImageDrawable(null)
         cartel.visibility = View.VISIBLE
         manejador.removeCallbacks(ocultarCartel)
         manejador.postDelayed(ocultarCartel, 4000)
     }
 
-    private fun mostrarPanel() {
-        panel.visibility = View.VISIBLE
-        val pos = indice.coerceAtLeast(0)
-        lista.scrollToPosition(pos)
-        lista.post {
-            val fila = lista.findViewHolderForAdapterPosition(pos)?.itemView
-            if (fila != null) fila.requestFocus() else lista.requestFocus()
-        }
+    private fun ocultarTeclado() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(buscador.windowToken, 0)
     }
 
-    private fun ocultarPanel() {
-        panel.visibility = View.GONE
+    private fun explicarSoloAntena(c: Canal) {
+        val esTelevisa = c.grupo.equals("Televisa", ignoreCase = true)
+        val mensaje = buildString {
+            append("${c.nombre} (${c.numero}) es tele abierta que se transmite gratis por antena 📡.\n\n")
+            append("Para verlo aquí necesitas un sintonizador HDHomeRun conectado a tu módem y a una antena. ")
+            append("BienChipocludo lo encuentra solito y esta tarjeta se vuelve el canal en vivo.")
+            if (esTelevisa) append("\n\nPor internet, Televisa lo pasa dentro de ViX Premium (de paga).")
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle("📡 ${c.nombre}")
+            .setMessage(mensaje)
+            .setPositiveButton("Ok 💖", null)
+        if (esTelevisa) dialogo.setNeutralButton("Abrir ViX") { _, _ -> abrirVix() }
+        dialogo.show()
+    }
+
+    private fun abrirVix() {
+        val lanzar = packageManager.getLaunchIntentForPackage(PAQUETE_VIX)
+            ?: packageManager.getLeanbackLaunchIntentForPackage(PAQUETE_VIX)
+        try {
+            if (lanzar != null) {
+                startActivity(lanzar)
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?p=$PAQUETE_VIX")))
+            }
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "Busca la app ViX en la tienda de tu Fire TV", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun abrirAjustes() {
@@ -354,15 +499,19 @@ class MainActivity : AppCompatActivity() {
             return e
         }
 
-        val ip = campo("IP del HDHomeRun (déjalo vacío para buscarlo solo)", K_IP, "192.168.1.50")
+        val ip = campo("IP del HDHomeRun (vacío = buscarlo solito)", K_IP, "192.168.1.50")
         val campoLista = campo("Lista M3U extra (opcional)", K_LISTA, "https://…/canales.m3u")
         val transcode = campo(
             "Transcodificar antena: vacío, mobile o heavy (solo HDHomeRun EXTEND)",
             K_TRANSCODE, "",
         )
+        contenedor.addView(TextView(this).apply {
+            text = "Versión ${Actualizador.versionActual(this@MainActivity)}"
+            setPadding(0, 24, 0, 0)
+        })
 
         AlertDialog.Builder(this)
-            .setTitle("Ajustes")
+            .setTitle("⚙ Ajustes")
             .setView(ScrollView(this).apply { addView(contenedor) })
             .setPositiveButton("Guardar") { _, _ ->
                 prefs.edit()
@@ -370,49 +519,154 @@ class MainActivity : AppCompatActivity() {
                     .putString(K_LISTA, campoLista.text.toString().trim())
                     .putString(K_TRANSCODE, transcode.text.toString().trim().lowercase())
                     .apply()
-                ocultarPanel()
                 recargar()
             }
+            .setNeutralButton("↻ Recargar") { _, _ -> recargar() }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    // ---------------------------------------------------------------- Control remoto
+    // ================================================================ Actualizaciones
+
+    private fun buscarActualizacion(silencioso: Boolean) {
+        if (!silencioso) Toast.makeText(this, "Buscando actualización… 🔍", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val nueva = try {
+                withContext(Dispatchers.IO) { Actualizador.ultima() }
+            } catch (e: Exception) {
+                if (!silencioso) {
+                    Toast.makeText(this@MainActivity, "No pude revisar GitHub: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
+            val mia = Actualizador.versionActual(this@MainActivity)
+            if (nueva != null && nueva.numero > mia) {
+                versionNueva = nueva
+                botonActualizar.text = "🎁 ¡Nueva versión!"
+                botonActualizar.setBackgroundResource(R.drawable.pildora_regalo)
+                if (!silencioso) ofrecerActualizacion(nueva)
+            } else if (!silencioso) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("✨ Todo al día")
+                    .setMessage("Ya tienes la versión más nueva de BienChipocludo (1.0.$mia).")
+                    .setPositiveButton("Ok", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun ofrecerActualizacion(v: Actualizador.Version) {
+        AlertDialog.Builder(this)
+            .setTitle("🎁 ¡Hay versión nueva!")
+            .setMessage("BienChipocludo ${v.nombre} ya está en GitHub. ¿La descargo e instalo?")
+            .setPositiveButton("¡Sí!") { _, _ -> descargarEInstalar(v) }
+            .setNegativeButton("Luego", null)
+            .show()
+    }
+
+    private fun descargarEInstalar(v: Actualizador.Version) {
+        if (!Actualizador.puedeInstalar(this)) {
+            pedirPermisoInstalar()
+            return
+        }
+        val texto = TextView(this).apply {
+            text = "Descargando… 0%"
+            textSize = 18f
+            setPadding(56, 32, 56, 16)
+        }
+        val progreso = AlertDialog.Builder(this)
+            .setTitle("⬇ Descargando")
+            .setView(texto)
+            .setCancelable(false)
+            .show()
+        val destino = Actualizador.archivoDestino(this)
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Actualizador.descargar(v.urlApk, destino) { pct ->
+                        runOnUiThread {
+                            texto.text = if (pct >= 0) "Descargando… $pct%" else "Descargando…"
+                        }
+                    }
+                }
+                progreso.dismiss()
+                Actualizador.instalar(this@MainActivity, destino)
+            } catch (e: Exception) {
+                progreso.dismiss()
+                Toast.makeText(this@MainActivity, "No se pudo descargar: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun pedirPermisoInstalar() {
+        AlertDialog.Builder(this)
+            .setTitle("Falta un permisito 🔑")
+            .setMessage(
+                "Para que BienChipocludo pueda instalar sus propias actualizaciones, actívale el permiso de " +
+                    "instalar apps desconocidas.\n\nEn Fire TV: Configuración → Mi Fire TV → Opciones para " +
+                    "desarrolladores → Instalar apps desconocidas → BienChipocludo.\n\nLuego vuelve a darle a Actualizar."
+            )
+            .setPositiveButton("Abrir ajustes") { _, _ ->
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                        )
+                    } else {
+                        startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                    }
+                } catch (e: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_SETTINGS))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            .setNegativeButton("Luego", null)
+            .show()
+    }
+
+    // ================================================================ Control remoto
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
 
-        if (panelVisible) {
+        if (modo == Modo.COMPLETO) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    ocultarPanel(); return true
+                KeyEvent.KEYCODE_BACK -> {
+                    salirDePantallaCompleta(); return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                    cambiar(+1); return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    cambiar(-1); return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
+                    actual?.let { mostrarCartel(it) }; return true
                 }
                 KeyEvent.KEYCODE_MENU -> {
                     abrirAjustes(); return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    reproductor?.let { it.playWhenReady = !it.playWhenReady }; return true
                 }
             }
             return super.dispatchKeyEvent(event)
         }
 
+        // Catálogo
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_LEFT -> {
-                mostrarPanel(); return true
-            }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                cambiar(+1); return true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                cambiar(-1); return true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> {
-                canales.getOrNull(indice)?.let { mostrarCartel(it) }; return true
-            }
             KeyEvent.KEYCODE_MENU -> {
                 abrirAjustes(); return true
             }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                reproductor?.let { it.playWhenReady = !it.playWhenReady }; return true
+            KeyEvent.KEYCODE_BACK -> {
+                if (buscador.text.isNotEmpty()) {
+                    buscador.setText("")
+                    enfocarTarjeta(0)
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
