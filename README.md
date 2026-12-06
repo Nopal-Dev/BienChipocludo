@@ -6,6 +6,7 @@ App para ver la tele abierta gratis en Fire TV / Android TV, con una interfaz bi
 - **Buscador** por nombre, número (2.1, 11.1…) o grupo (Televisa, Cultura, Monterrey…).
 - **32 canales**: más de 25 que las televisoras transmiten gratis por internet (Azteca Uno, ADN 40, Imagen TV, Canal Once, Canal 22, Teleritmo, El Chavo TV…) y tarjetas para **Las Estrellas, Canal 5, Nu9ve y Azteca 7**, que se ven por antena.
 - **Antena** mediante un sintonizador de red **HDHomeRun** (lo encuentra solo).
+- **🎨 Personalizar**: modo claro u oscuro y 6 tonos (Chicle, Uva, Menta, Mandarina, Cielo, Fresa).
 - **Botón ⬇ Actualizar**: baja e instala la versión más nueva desde GitHub Releases.
 
 ## 1. Compilar el APK (GitHub hace el trabajo)
@@ -83,4 +84,9 @@ app/src/main/assets/canales.m3u   Canales de internet incluidos
 .github/workflows/compilar.yml    Compila y publica el APK
 ```
 
-La llave de firma (`app/tele.keystore`) va incluida a propósito para que las actualizaciones se instalen encima sin desinstalar. Es una app para uso personal, no la publiques en tiendas con esa llave.
+## Llave de firma
+
+El APK se firma en GitHub Actions con una llave privada guardada en los secretos del repo
+(`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, alias `bienchipocludo`).
+La llave **no** está en el repo. Guarda tu respaldo (`bienchipocludo-release.jks`) en un lugar seguro:
+si se pierde, las nuevas versiones ya no se podrán instalar encima de las viejas.
