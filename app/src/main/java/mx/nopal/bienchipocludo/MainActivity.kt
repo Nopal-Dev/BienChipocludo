@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         private const val K_TONO = "tema_tono"
         private const val K_FUENTES_OFF = "fuentes_desactivadas"
         private const val K_FUENTES_FAIL = "fuentes_fallidas"
+        private const val K_FUENTE_PREFERIDA = "fuente_preferida_"
         private const val LISTA_OFICIAL_GRATUITA = "https://m3uplayerpro.com/free-streams/country/mexico/playlist.m3u"
         /** Todos los canales de México de repos públicos (se regenera cada semana en GitHub). */
         private const val LISTA_MEXICO_GITHUB =
@@ -115,10 +116,17 @@ class MainActivity : AppCompatActivity() {
     private var reintentos = 0
     private var indiceFuenteActual = 0
     private var urlFuenteActual: String? = null
+    private var urlEnPrueba: String? = null
+    private var mantenerOkAtendido = false
     private var versionNueva: Actualizador.Version? = null
 
     private val manejador = Handler(Looper.getMainLooper())
     private val ocultarCartel = Runnable { cartel.visibility = View.GONE }
+    private val abrirConfigCanalPorMantenerOk = Runnable {
+        val canal = actual ?: return@Runnable
+        mantenerOkAtendido = true
+        configurarSenalesCanal(canal)
+    }
     private var previaPendiente: Canal? = null
     private val mostrarPrevia = Runnable { previaPendiente?.let { ponerEnVideo(it) } }
 
@@ -191,6 +199,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        manejador.removeCallbacks(abrirConfigCanalPorMantenerOk)
         manejador.removeCallbacks(mostrarPrevia)
         vistaVideo.player = null
         reproductor?.release()
@@ -222,6 +231,10 @@ class MainActivity : AppCompatActivity() {
                     aviso.visibility = View.GONE
                     reintentos = 0
                     urlFuenteActual?.let { marcarFuenteFallida(it, false) }
+                    if (urlEnPrueba != null && urlEnPrueba == urlFuenteActual) {
+                        urlEnPrueba = null
+                        Toast.makeText(this@MainActivity, "La señal abrió correctamente. Déjala unos segundos para confirmar que se mantiene.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         })
@@ -239,7 +252,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun fuentesDelCanal(c: Canal): List<String> {
         val apagadas = prefs.getStringSet(K_FUENTES_OFF, emptySet()).orEmpty()
-        return (listOf(c.url) + c.alternativas).distinct().filter { it !in apagadas }
+        val preferida = prefs.getString(K_FUENTE_PREFERIDA + c.url, null)
+        return (listOf(c.url) + c.alternativas).distinct()
+            .filter { it !in apagadas }
+            .sortedBy { if (it == preferida) 0 else 1 }
     }
 
     private fun marcarFuenteFallida(url: String, fallo: Boolean) {
@@ -257,8 +273,9 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putStringSet(K_FUENTES_OFF, apagadas).apply()
     }
 
-    private fun reproducir(c: Canal, indiceFuente: Int = 0) {
+    private fun reproducir(c: Canal, indiceFuente: Int = 0, esPrueba: Boolean = false) {
         if (c.soloAntena) return
+        if (!esPrueba) urlEnPrueba = null
         actual = c
         val fuentes = fuentesDelCanal(c)
         if (fuentes.isEmpty()) {
@@ -295,6 +312,11 @@ class MainActivity : AppCompatActivity() {
         }
         val c = actual ?: return
         urlFuenteActual?.let { marcarFuenteFallida(it, true) }
+        if (urlEnPrueba != null && urlEnPrueba == urlFuenteActual) {
+            urlEnPrueba = null
+            mostrarAviso("⚠ La señal seleccionada de ${c.nombre} no pudo reproducirse.")
+            return
+        }
         val fuentes = fuentesDelCanal(c)
         if (fuentes.isEmpty()) {
             mostrarAviso("No hay señales activas para ${c.nombre}. Configúralas en ⚙.")
@@ -620,6 +642,8 @@ class MainActivity : AppCompatActivity() {
         })
         val fuentes = (listOf(c.url) + c.alternativas).distinct()
         val fallidas = prefs.getStringSet(K_FUENTES_FAIL, emptySet()).orEmpty()
+        val botonesPredeterminada = mutableListOf<Pair<String, TextView>>()
+        val fuentePredeterminada = prefs.getString(K_FUENTE_PREFERIDA + c.url, null) ?: c.url
         for ((i, url) in fuentes.withIndex()) {
             val fila = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -627,7 +651,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, px(8), 0, px(8))
             }
             val activa = CheckBox(this).apply {
-                text = if (i == 0) "Principal" else "Respaldo ${i}"
+                text = if (url == fuentePredeterminada) "Predeterminada" else "Respaldo ${i}"
                 textSize = 15f
                 isFocusable = true
                 isChecked = !fuenteDesactivada(url)
@@ -651,13 +675,30 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         val activas = fuentesDelCanal(c)
                         reintentos = 0
-                        reproducir(c, activas.indexOf(url).coerceAtLeast(0))
-                        Toast.makeText(this@MainActivity, "Probando ${c.nombre}: ${if (i == 0) "principal" else "respaldo $i"}", Toast.LENGTH_SHORT).show()
+                        urlEnPrueba = url
+                        reproducir(c, activas.indexOf(url).coerceAtLeast(0), esPrueba = true)
+                        Toast.makeText(this@MainActivity, "Probando solo esta señal de ${c.nombre}…", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
+            val predeterminada = TextView(this).apply {
+                text = if (url == fuentePredeterminada) "✓ Predet." else "Usar predet."
+                textSize = 12f
+                gravity = Gravity.CENTER
+                isFocusable = true
+                setPadding(px(6), px(10), px(6), px(10))
+                setOnClickListener {
+                    prefs.edit().putString(K_FUENTE_PREFERIDA + c.url, url).apply()
+                    botonesPredeterminada.forEach { (direccion, boton) ->
+                        boton.text = if (direccion == url) "✓ Predet." else "Usar predet."
+                    }
+                    Toast.makeText(this@MainActivity, "Señal predeterminada actualizada para ${c.nombre}.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            botonesPredeterminada += url to predeterminada
             fila.addView(activa, LinearLayout.LayoutParams(px(142), LinearLayout.LayoutParams.WRAP_CONTENT))
             fila.addView(detalle)
+            fila.addView(predeterminada, LinearLayout.LayoutParams(px(94), LinearLayout.LayoutParams.WRAP_CONTENT))
             fila.addView(probar)
             caja.addView(fila)
             if (i < fuentes.lastIndex) caja.addView(View(this).apply {
@@ -979,6 +1020,30 @@ class MainActivity : AppCompatActivity() {
     // ================================================================ Control remoto
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val esOk = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            event.keyCode == KeyEvent.KEYCODE_ENTER ||
+            event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+
+        if (esOk) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    mantenerOkAtendido = false
+                    manejador.removeCallbacks(abrirConfigCanalPorMantenerOk)
+                    if (actual != null) {
+                        manejador.postDelayed(abrirConfigCanalPorMantenerOk, 3000L)
+                    }
+                } else if (mantenerOkAtendido) {
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                manejador.removeCallbacks(abrirConfigCanalPorMantenerOk)
+                if (mantenerOkAtendido) {
+                    mantenerOkAtendido = false
+                    return true
+                }
+            }
+        }
+
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
 
         if (modo == Modo.COMPLETO) {

@@ -42,6 +42,10 @@ Cada vez que hagas `git push`, se genera una versión nueva que se instala encim
 
 **En pantalla completa:**
 
+- Mantén presionado **OK / ENTER durante 3 segundos** para abrir la configuración del canal actual.
+- Ahí puedes probar cada señal por separado, activarla/desactivarla y elegir la señal predeterminada.
+- Una pulsación normal de OK conserva su función habitual.
+
 | Botón | Qué hace |
 |---|---|
 | ▲ / ▼ | Cambiar de canal |
