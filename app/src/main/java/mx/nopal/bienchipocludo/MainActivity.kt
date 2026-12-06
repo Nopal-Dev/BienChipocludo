@@ -297,8 +297,10 @@ class MainActivity : AppCompatActivity() {
             mostrarAviso("No hay señales activas para ${c.nombre}. Configúralas en ⚙.")
             return
         }
-        if (indiceFuenteActual + 1 < fuentes.size) {
-            indiceFuenteActual++
+        val indiceFallo = fuentes.indexOf(urlFuenteActual).let { if (it >= 0) it else -1 }
+        val siguienteFuente = if (indiceFallo >= 0) indiceFallo + 1 else 0
+        if (siguienteFuente < fuentes.size) {
+            indiceFuenteActual = siguienteFuente
             reintentos = 0
             val numero = indiceFuenteActual + 1
             mostrarAviso("Falló la señal. Probando respaldo $numero/${fuentes.size} de ${c.nombre}… 🔄")
@@ -378,7 +380,7 @@ class MainActivity : AppCompatActivity() {
         // Catálogo adicional curado: solo señales gratuitas publicadas por sus emisoras.
         // Si la lista externa no responde, el catálogo integrado sigue funcionando normalmente.
         try {
-            val oficiales = Fuentes.descargarTexto(LISTA_OFICIAL_GRATUITA, 10_000)
+            val oficiales = Fuentes.descargarTexto(LISTA_OFICIAL_GRATUITA, 5_000)
             internet += Fuentes.leerM3u(oficiales, NUMERO_INICIAL_INTERNET + internet.size)
         } catch (_: Exception) { }
         if (urlLista.isNotEmpty()) {
