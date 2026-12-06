@@ -559,14 +559,17 @@ class MainActivity : AppCompatActivity() {
 
     /** Selector de canal para administrar individualmente sus señales y respaldos. */
     private fun abrirSelectorCanalesSenales() {
-        val disponibles = canales.filter { !it.soloAntena && it.url.startsWith("http", true) }
+        val disponibles = canales
         if (disponibles.isEmpty()) {
             Toast.makeText(this, "Primero carga el catálogo de canales.", Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
             .setTitle("🛠 Señales por canal")
-            .setItems(disponibles.map { "${it.numero} · ${it.nombre}  (${fuentesDelCanal(it).size}/${1 + it.alternativas.size} activas)" }.toTypedArray()) { _, cual ->
+            .setItems(disponibles.map { c ->
+                if (c.soloAntena) "${c.numero} · ${c.nombre}  (sin señal de internet)"
+                else "${c.numero} · ${c.nombre}  (${fuentesDelCanal(c).size}/${1 + c.alternativas.size} activas)"
+            }.toTypedArray()) { _, cual ->
                 configurarSenalesCanal(disponibles[cual])
             }
             .setNegativeButton("Cerrar", null)
@@ -575,6 +578,14 @@ class MainActivity : AppCompatActivity() {
 
     /** Panel de cada canal: activa/desactiva fuentes y muestra cuáles fallaron recientemente. */
     private fun configurarSenalesCanal(c: Canal) {
+        if (c.soloAntena) {
+            AlertDialog.Builder(this)
+                .setTitle("⚙ ${c.nombre}")
+                .setMessage("Este canal todavía no tiene una señal de internet gratuita y reproducible registrada. Por ahora solo está disponible mediante antena/HDHomeRun. No agregué retransmisiones de origen dudoso.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
         val densidad = resources.displayMetrics.density
         fun px(v: Int) = (v * densidad).toInt()
         val caja = LinearLayout(this).apply {
