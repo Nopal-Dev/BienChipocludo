@@ -199,6 +199,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        manejador.removeCallbacks(abrirConfigCanalPorMantenerOk)
         manejador.removeCallbacks(mostrarPrevia)
         vistaVideo.player = null
         reproductor?.release()
@@ -650,7 +651,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, px(8), 0, px(8))
             }
             val activa = CheckBox(this).apply {
-                text = if (i == 0) "Principal" else "Respaldo ${i}"
+                text = if (url == fuentePredeterminada) "Predeterminada" else "Respaldo ${i}"
                 textSize = 15f
                 isFocusable = true
                 isChecked = !fuenteDesactivada(url)
