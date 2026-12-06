@@ -57,7 +57,7 @@ Para que el botón **Actualizar** pueda instalar, la primera vez dale permiso: C
 La Fire TV no puede usar una antena directamente, así que necesitas un **HDHomeRun** (SiliconDust) conectado al módem por cable de red, con la antena conectada a él. Para México sirve cualquier modelo ATSC (por ejemplo HDHomeRun FLEX DUO o CONNECT DUO).
 
 1. Conecta antena y HDHomeRun, y haz el escaneo de canales una vez con la app oficial de HDHomeRun o entrando a `http://my.hdhomerun.com` desde la compu.
-2. Abre BienChipocludo: los canales de antena aparecen primero con su número (2.1, 5.1, 7.1…).
+2. Abre BienChipocludo: los canales disponibles por antena aparecen con su número de canal.
 3. Si no los encuentra solo, pon la IP del HDHomeRun en **☰ Ajustes** (la ves en la página del router o en la app de HDHomeRun).
 
 **Ojo con MPEG-2:** algunos canales en México transmiten video MPEG-2 y no todas las Fire TV lo decodifican. Si un canal de antena da error y tu HDHomeRun es modelo **EXTEND**, pon `mobile` en *Transcodificar* en Ajustes y el sintonizador lo convierte a H.264.
