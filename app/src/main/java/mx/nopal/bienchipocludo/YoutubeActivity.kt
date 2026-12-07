@@ -28,21 +28,27 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /**
- * Sección ▶ YouTube: tendencias de México, búsqueda, historial y un reproductor a
- * pantalla completa que se maneja con el control.
+ * Sección ▶ YouTube: "Mis canales" (sin clave), tendencias de México, búsqueda,
+ * historial y un reproductor a pantalla completa que se maneja con el control.
  *
  * El reproductor es el oficial de YouTube (IFrame Player API) dentro de un WebView.
- * Para buscar y ver tendencias se usa la YouTube Data API v3 con una clave gratuita
- * (🔑 en la pantalla, o el secreto YOUTUBE_API_KEY de GitHub al compilar).
+ * "Mis canales" usa los feeds públicos de YouTube y no necesita nada. Para buscar y ver
+ * tendencias se usa la YouTube Data API v3 con una clave gratuita (opcional: 🔑 en la
+ * pantalla, o el secreto YOUTUBE_API_KEY de GitHub al compilar).
  */
 class YoutubeActivity : AppCompatActivity() {
 
-    private enum class Lista { TENDENCIAS, BUSQUEDA, HISTORIAL }
+    private enum class Lista { CANALES, TENDENCIAS, BUSQUEDA, HISTORIAL }
 
     companion object {
         // Mismas preferencias que MainActivity (archivo "tele").
@@ -50,6 +56,8 @@ class YoutubeActivity : AppCompatActivity() {
         private const val K_TONO = "tema_tono"
         private const val K_CLAVE = "yt_clave"
         private const val K_HISTORIAL = "yt_historial"
+        private const val K_CANALES = "yt_canales"
+        private const val MAX_VIDEOS_CANALES = 200
         private const val MAX_HISTORIAL = 40
     }
 
@@ -67,8 +75,9 @@ class YoutubeActivity : AppCompatActivity() {
     private lateinit var aviso: TextView
     private lateinit var adaptador: AdaptadorVideos
     private lateinit var botones: List<TextView>
+    private lateinit var botonTendencias: TextView
 
-    private var lista = Lista.TENDENCIAS
+    private var lista = Lista.CANALES
     private var textoBuscado = ""
     private var siguienteToken: String? = null
     private var cargando = false
@@ -105,11 +114,15 @@ class YoutubeActivity : AppCompatActivity() {
         cartelCanal = findViewById(R.id.cartelCanalYt)
         aviso = findViewById(R.id.avisoYt)
 
+        val misCanales = findViewById<TextView>(R.id.botonMisCanales)
         val tendencias = findViewById<TextView>(R.id.botonTendencias)
         val historial = findViewById<TextView>(R.id.botonHistorial)
         val botonClave = findViewById<TextView>(R.id.botonClaveYt)
         val volver = findViewById<TextView>(R.id.botonVolverTv)
-        botones = listOf(tendencias, historial, botonClave, volver)
+        botonTendencias = tendencias
+        botones = listOf(misCanales, tendencias, historial, botonClave, volver)
+        // Si ya estás en "Mis canales", volver a presionarlo abre la lista para agregar/quitar.
+        misCanales.setOnClickListener { if (lista == Lista.CANALES) administrarCanales() else mostrarMisCanales() }
         tendencias.setOnClickListener { mostrarTendencias() }
         historial.setOnClickListener { mostrarHistorial() }
         botonClave.setOnClickListener { pedirClave() }
@@ -134,12 +147,8 @@ class YoutubeActivity : AppCompatActivity() {
 
         prepararWeb()
         aplicarTema()
-
-        when {
-            clave.isNotBlank() -> mostrarTendencias()
-            historialGuardado().isNotEmpty() -> mostrarHistorial()
-            else -> mostrarSinClave()
-        }
+        actualizarCabecera()
+        mostrarMisCanales()
     }
 
     override fun onPause() {
@@ -189,6 +198,165 @@ class YoutubeActivity : AppCompatActivity() {
 
     // ================================================================ Listas
 
+    /** Sin clave no hay buscador ni tendencias: se esconden para no confundir. */
+    private fun actualizarCabecera() {
+        val conClave = clave.isNotBlank()
+        buscador.visibility = if (conClave) View.VISIBLE else View.GONE
+        botonTendencias.visibility = if (conClave) View.VISIBLE else View.GONE
+    }
+
+    // ---------------------------------------------------------------- Mis canales (sin clave)
+
+    private fun canalesSeguidos(): List<CanalYt> {
+        val texto = prefs.getString(K_CANALES, null) ?: return CanalYt.DE_FABRICA
+        return try {
+            val arr = JSONArray(texto)
+            (0 until arr.length()).map { CanalYt.deJson(arr.getJSONObject(it)) }
+        } catch (_: Exception) {
+            CanalYt.DE_FABRICA
+        }
+    }
+
+    private fun guardarCanales(canales: List<CanalYt>) {
+        val arr = JSONArray()
+        canales.forEach { arr.put(it.aJson()) }
+        prefs.edit().putString(K_CANALES, arr.toString()).apply()
+    }
+
+    private fun mostrarMisCanales() {
+        lista = Lista.CANALES
+        siguienteToken = null
+        seccion.text = "⭐ Mis canales · presiona ⭐ otra vez para agregar o quitar canales"
+        val seguidos = canalesSeguidos()
+        if (seguidos.isEmpty()) {
+            adaptador.reemplazar(emptyList())
+            mostrarEstado("No sigues ningún canal.\nPresiona ⭐ Mis canales para agregar uno, o ☰ mientras ves un video.")
+            botones[0].requestFocus()
+            return
+        }
+        cargando = true
+        adaptador.reemplazar(emptyList())
+        mostrarEstado("Buscando lo nuevo de tus canales… 💫")
+        lifecycleScope.launch {
+            val (canales, videos) = withContext(Dispatchers.IO) { bajarMisCanales(seguidos) }
+            cargando = false
+            // Guarda los IDs que se averiguaron a partir de los @usuario.
+            if (canales != seguidos) guardarCanales(canales)
+            if (lista != Lista.CANALES) return@launch
+            adaptador.reemplazar(videos)
+            if (videos.isEmpty()) mostrarEstado("😿 No pude traer videos. Revisa el internet e intenta otra vez.") else ocultarEstado()
+            enfocarPrimero()
+        }
+    }
+
+    /** Baja los feeds de todos los canales en paralelo (de 6 en 6) y los junta por fecha. */
+    private suspend fun bajarMisCanales(seguidos: List<CanalYt>): Pair<List<CanalYt>, List<Video>> = coroutineScope {
+        val turnos = Semaphore(6)
+        val resultados = seguidos.map { c ->
+            async {
+                turnos.withPermit {
+                    val canal = if (c.id.isNotBlank()) c else
+                        try { FeedsYouTube.resolver("@" + c.usuario).let { r -> c.copy(id = r.id) } } catch (_: Exception) { c }
+                    val videos = if (canal.id.isBlank()) emptyList() else
+                        try { FeedsYouTube.videosDeCanal(canal.id) } catch (_: Exception) { emptyList() }
+                    canal to videos
+                }
+            }
+        }.awaitAll()
+        val videos = resultados.flatMap { it.second }
+            .distinctBy { it.id }
+            .sortedByDescending { it.publicado }
+            .take(MAX_VIDEOS_CANALES)
+        resultados.map { it.first } to videos
+    }
+
+    private fun administrarCanales() {
+        val seguidos = canalesSeguidos()
+        val opciones = listOf("➕ Agregar canal", "↺ Restaurar los de fábrica") + seguidos.map { "✖  ${it.nombre}" }
+        AlertDialog.Builder(this)
+            .setTitle("⭐ Mis canales")
+            .setItems(opciones.toTypedArray()) { _, cual ->
+                when (cual) {
+                    0 -> pedirCanalNuevo()
+                    1 -> { prefs.edit().remove(K_CANALES).apply(); mostrarMisCanales() }
+                    else -> {
+                        val c = seguidos[cual - 2]
+                        AlertDialog.Builder(this)
+                            .setMessage("¿Dejar de seguir ${c.nombre}?")
+                            .setPositiveButton("Quitar") { _, _ ->
+                                guardarCanales(seguidos.filter { it != c })
+                                mostrarMisCanales()
+                            }
+                            .setNegativeButton("Cancelar", null)
+                            .show()
+                    }
+                }
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    private fun pedirCanalNuevo() {
+        val campo = EditText(this).apply {
+            hint = "@usuario o link del canal"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            maxLines = 1
+        }
+        val caja = LinearLayout(this).apply {
+            val d = resources.displayMetrics.density
+            setPadding((22 * d).toInt(), (8 * d).toInt(), (22 * d).toInt(), 0)
+            addView(campo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("➕ Agregar canal")
+            .setMessage("Escribe el @usuario como aparece en YouTube, por ejemplo @luisitocomunica.")
+            .setView(caja)
+            .setPositiveButton("Agregar") { _, _ -> agregarCanal(campo.text.toString()) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun agregarCanal(texto: String) {
+        if (texto.isBlank()) return
+        Toast.makeText(this, "Buscando el canal…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { FeedsYouTube.resolver(texto) } }
+            r.onSuccess { canal -> seguir(canal) }
+                .onFailure { e -> Toast.makeText(this@YoutubeActivity, "😿 ${e.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun seguir(canal: CanalYt) {
+        val seguidos = canalesSeguidos()
+        if (seguidos.any { it.id == canal.id }) {
+            Toast.makeText(this, "Ya sigues ${canal.nombre}", Toast.LENGTH_SHORT).show()
+            return
+        }
+        guardarCanales(listOf(canal) + seguidos)
+        Toast.makeText(this, "⭐ Ahora sigues ${canal.nombre}", Toast.LENGTH_SHORT).show()
+        if (lista == Lista.CANALES && capaReproductor.visibility != View.VISIBLE) mostrarMisCanales()
+    }
+
+    /** ☰ mientras ves un video: sigue (o deja de seguir) el canal de ese video. */
+    private fun alternarSeguirCanalDelVideo() {
+        val v = cola.getOrNull(indiceActual) ?: return
+        if (v.canalId.isBlank()) {
+            mostrarAviso("No sé de qué canal es este video 🤔")
+            return
+        }
+        val seguidos = canalesSeguidos()
+        if (seguidos.any { it.id == v.canalId }) {
+            guardarCanales(seguidos.filter { it.id != v.canalId })
+            mostrarAviso("Dejaste de seguir ${v.canal}", 2000)
+        } else {
+            guardarCanales(listOf(CanalYt(v.canalId, v.canal)) + seguidos)
+            mostrarAviso("⭐ Ahora sigues ${v.canal}", 2000)
+        }
+    }
+
+    // ---------------------------------------------------------------- Con clave
+
     private fun mostrarTendencias() {
         if (clave.isBlank()) { mostrarSinClave(); return }
         lista = Lista.TENDENCIAS
@@ -227,7 +395,7 @@ class YoutubeActivity : AppCompatActivity() {
                 "4. Pégala aquí en 🔑, o guárdala en GitHub como el secreto YOUTUBE_API_KEY\n" +
                 "    para que venga incluida en el APK."
         )
-        botones[2].requestFocus()
+        botones[3].requestFocus()
     }
 
     private fun cargarPrimeraPagina(pedir: (YouTubeApi) -> PaginaVideos) {
@@ -255,7 +423,7 @@ class YoutubeActivity : AppCompatActivity() {
     /** Carga perezosa: siguiente página cuando la rejilla se acerca al final. */
     private fun cargarMas() {
         val token = siguienteToken ?: return
-        if (cargando || lista == Lista.HISTORIAL || clave.isBlank()) return
+        if (cargando || lista == Lista.HISTORIAL || lista == Lista.CANALES || clave.isBlank()) return
         cargando = true
         val api = YouTubeApi(clave)
         val listaPedida = lista
@@ -321,7 +489,7 @@ class YoutubeActivity : AppCompatActivity() {
             val d = resources.displayMetrics.density
             setPadding((22 * d).toInt(), (8 * d).toInt(), (22 * d).toInt(), 0)
             addView(TextView(context).apply {
-                text = "Clave de API de YouTube Data API v3 (gratis en console.cloud.google.com)."
+                text = "Opcional: con una clave de YouTube Data API v3 (gratis en console.cloud.google.com) se activan el buscador y 🔥 Tendencias. \"Mis canales\" funciona sin clave."
                 textSize = 14f
             })
             addView(campo)
@@ -331,11 +499,13 @@ class YoutubeActivity : AppCompatActivity() {
             .setView(caja)
             .setPositiveButton("Guardar") { _, _ ->
                 prefs.edit().putString(K_CLAVE, campo.text.toString().trim()).apply()
-                mostrarTendencias()
+                actualizarCabecera()
+                if (clave.isNotBlank()) mostrarTendencias()
             }
             .setNeutralButton("Borrar") { _, _ ->
                 prefs.edit().remove(K_CLAVE).apply()
-                if (clave.isBlank()) mostrarSinClave() else mostrarTendencias()
+                actualizarCabecera()
+                if (clave.isBlank()) mostrarMisCanales() else mostrarTendencias()
             }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -527,7 +697,12 @@ class YoutubeActivity : AppCompatActivity() {
     // ================================================================ Control remoto
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (capaReproductor.visibility != View.VISIBLE) return super.dispatchKeyEvent(event)
+        if (capaReproductor.visibility != View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+                administrarCanales(); return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
 
         val codigo = event.keyCode
         if (codigo == KeyEvent.KEYCODE_VOLUME_UP || codigo == KeyEvent.KEYCODE_VOLUME_DOWN ||
@@ -549,7 +724,8 @@ class YoutubeActivity : AppCompatActivity() {
                 if (event.repeatCount == 0) otroVideo(+1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN ->
                 if (event.repeatCount == 0) otroVideo(-1)
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> mostrarCartel()
+            KeyEvent.KEYCODE_MENU -> if (event.repeatCount == 0) alternarSeguirCanalDelVideo()
+            KeyEvent.KEYCODE_INFO -> mostrarCartel()
         }
         return true
     }

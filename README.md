@@ -96,11 +96,12 @@ de [PABLOPOM/m3u](https://github.com/PABLOPOM/m3u), agrupados por tipo (Noticias
 
 El botón **▶** de arriba abre la sección de YouTube, dentro de la misma app:
 
-- **🔥 Tendencias** de México, **🔎 búsqueda** y **🕘 historial** de lo último que viste. Las tarjetas se cargan por partes conforme bajas.
+- **⭐ Mis canales (sin clave):** lo más nuevo de los canales que sigues, usando los feeds públicos de YouTube. Trae varios canales mexicanos de fábrica. Presiona **⭐** otra vez (o ☰) para agregar un canal por su @usuario o quitar canales; mientras ves un video, **☰** sigue o deja de seguir su canal.
+- **🔥 Tendencias** de México y **🔎 búsqueda** (necesitan clave, ver abajo) y **🕘 historial** de lo último que viste.
 - Reproductor oficial de YouTube a pantalla completa: **OK/⏯** pausa, **◄ ►** 10 s, **⏪ ⏩** 30 s, **▲ ▼** siguiente/anterior video, **Atrás** sale. Al terminar un video sigue el próximo de la lista.
 - Algunos videos (sobre todo música con derechos) no se dejan ver fuera de YouTube; en ese caso la app ofrece abrirlo en la app oficial de YouTube.
 
-**Clave (gratis):** para buscar y ver tendencias se necesita una clave de *YouTube Data API v3*.
+**Clave (opcional, gratis):** solo para el buscador y las tendencias se necesita una clave de *YouTube Data API v3*. Sin clave, esos dos botones se esconden y todo lo demás funciona.
 1. En [console.cloud.google.com](https://console.cloud.google.com) crea un proyecto y activa **YouTube Data API v3**.
 2. En **Credenciales → Crear credenciales → Clave de API**, cópiala.
 3. Guárdala en GitHub como secreto **`YOUTUBE_API_KEY`** (Settings → Secrets and variables → Actions) para que venga dentro del APK, o pégala en la app con **🔑**.
