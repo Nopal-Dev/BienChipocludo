@@ -266,23 +266,29 @@ class MainActivity : AppCompatActivity() {
 
     /** Ubicación aproximada por IP, sin GPS ni permisos de ubicación. */
     private fun consultarClimaPorInternet() {
+        // La hora se muestra siempre, aunque el proveedor de clima no responda.
+        pintarHoraClima()
         lifecycleScope.launch {
             val resultado = withContext(Dispatchers.IO) {
                 runCatching {
-                    val geo = pedirJson("https://ipwho.is/")
-                    if (!geo.optBoolean("success", false)) error("No se pudo ubicar la red")
+                    val geo = runCatching { pedirJson("https://ipwho.is/") }
+                        .getOrElse { pedirJson("https://ipapi.co/json/") }
                     val ciudad = geo.optString("city").takeIf { it.isNotBlank() } ?: "Tu zona"
                     val region = geo.optString("region").takeIf { it.isNotBlank() }.orEmpty()
-                    val lat = geo.optDouble("latitude")
-                    val lon = geo.optDouble("longitude")
+                    val lat = geo.optDouble("latitude", Double.NaN)
+                    val lon = geo.optDouble("longitude", Double.NaN)
+                    if (!lat.isFinite() || !lon.isFinite()) error("Ubicación IP sin coordenadas")
                     val zona = geo.optJSONObject("timezone")?.optString("id")
-                        ?.takeIf { it.isNotBlank() } ?: TimeZone.getDefault().id
+                        ?.takeIf { it.isNotBlank() }
+                        ?: geo.optString("timezone").takeIf { it.contains("/") }
+                        ?: TimeZone.getDefault().id
                     val clima = pedirJson(
                         "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day&timezone=auto"
                     ).getJSONObject("current")
-                    val temp = clima.optDouble("temperature_2m").toInt()
-                    val sensacion = clima.optDouble("apparent_temperature").toInt()
+                    val temp = clima.optDouble("temperature_2m", Double.NaN)
+                    if (!temp.isFinite()) error("Temperatura no disponible")
+                    val sensacion = clima.optDouble("apparent_temperature", temp).toInt()
                     val codigo = clima.optInt("weather_code", -1)
                     val humedad = clima.optInt("relative_humidity_2m", -1)
                     val dia = clima.optInt("is_day", 1) == 1
@@ -298,7 +304,7 @@ class MainActivity : AppCompatActivity() {
                         else -> "🌡"
                     }
                     val lugar = if (region.isNotBlank() && !region.equals(ciudad, true)) "$ciudad, $region" else ciudad
-                    ClimaActual(icono, temp, sensacion, humedad, lugar, zona)
+                    ClimaActual(icono, temp.toInt(), sensacion, humedad, lugar, zona)
                 }
             }
             resultado.onSuccess {
@@ -306,9 +312,8 @@ class MainActivity : AppCompatActivity() {
                 climaHora.tag = it
                 pintarHoraClima()
             }.onFailure {
-                val hora = horaActual()
-                climaHora.text = "🕒 $hora  ·  🌤 Clima no disponible"
-                climaHora.contentDescription = "Hora actual $hora. No se pudo consultar el clima por internet."
+                climaHora.text = "🕒 ${horaActual()}  ·  🌤 Clima no disponible"
+                climaHora.contentDescription = "Hora actual ${horaActual()}. No se pudo consultar el clima por internet."
             }
         }
     }
