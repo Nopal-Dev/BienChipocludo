@@ -89,7 +89,7 @@ class MainActivity : AppCompatActivity() {
         private const val NUMERO_INICIAL_OFICIALES = 3001
         private const val NUMERO_INICIAL_EXTRA = 5001
         private const val K_FAVORITOS = "favoritos"
-        private const val MS_MANTENER_OK = 1400L
+        private const val MS_MANTENER_OK = 800L
         private const val PAQUETE_VIX = "com.univision.prendetv"
         private const val VOLUMEN_PREVIA = 0.6f
     }
@@ -743,19 +743,29 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, px(12))
         })
         lateinit var dialogo: AlertDialog
+        fun fondoControl(enfocado: Boolean) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(if (enfocado) tema.acento else tema.panel)
+            cornerRadius = px(12).toFloat()
+            setStroke(if (enfocado) px(3) else px(1), if (enfocado) Color.WHITE else tema.borde)
+        }
+        fun fondoConFoco() = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), fondoControl(true))
+            addState(intArrayOf(), fondoControl(false))
+        }
         fun accion(texto: String, ejecutar: () -> Unit): TextView =
             TextView(this).apply {
                 text = texto
-                textSize = 13f
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 isFocusable = true
+                isFocusableInTouchMode = true
                 isClickable = true
                 setTextColor(tema.textoFuerte)
-                setPadding(px(12), px(10), px(12), px(10))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(tema.panel)
-                    cornerRadius = px(12).toFloat()
-                    setStroke(px(1), tema.acento)
+                setPadding(px(12), px(12), px(12), px(12))
+                background = fondoConFoco()
+                setOnFocusChangeListener { _, enfocado ->
+                    setTextColor(if (enfocado) Color.WHITE else tema.textoFuerte)
                 }
                 setOnClickListener { ejecutar() }
             }
@@ -823,10 +833,21 @@ class MainActivity : AppCompatActivity() {
             }
             val activa = CheckBox(this).apply {
                 text = "Activa"
-                textSize = 13f
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
                 isFocusable = true
+                isFocusableInTouchMode = true
                 isChecked = !fuenteDesactivada(url)
                 setTextColor(tema.textoFuerte)
+                buttonTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(tema.acento, tema.textoSuave)
+                )
+                setPadding(px(10), px(8), px(10), px(8))
+                background = fondoConFoco()
+                setOnFocusChangeListener { _, enfocado ->
+                    setTextColor(if (enfocado) Color.WHITE else tema.textoFuerte)
+                }
                 setOnCheckedChangeListener { _, marcada -> cambiarEstadoFuente(url, marcada) }
             }
             controles.addView(activa, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -864,6 +885,8 @@ class MainActivity : AppCompatActivity() {
         dialogo.show()
         dialogo.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialogo.window?.setLayout(minOf(px(820), resources.displayMetrics.widthPixels - px(48)), px(500))
+        // En Android TV deja un control claramente seleccionado desde que abre el modal.
+        dialogo.window?.decorView?.post { accionesFavoritos.getChildAt(0)?.requestFocus() }
     }
 
     private fun abrirAjustes() {
