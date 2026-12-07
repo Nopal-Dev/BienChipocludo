@@ -140,7 +140,45 @@ class PaginaVideos(val videos: List<Video>, val siguiente: String?)
  * Llamar desde un hilo de fondo. Cuota gratis: 10,000 unidades al día;
  * una búsqueda cuesta ~101 y una página de tendencias ~1.
  */
-class YouTubeApi(private val clave: String) {
+class YouTubeApi(private val clave: String, private val token: String? = null) {
+
+    /** Tus suscripciones (necesita sesión). Las más relevantes primero, hasta [maximo]. */
+    fun suscripciones(maximo: Int = 50): List<CanalYt> {
+        val res = mutableListOf<CanalYt>()
+        var pagina: String? = null
+        do {
+            val o = pedir(
+                "subscriptions", mapOf(
+                    "part" to "snippet", "mine" to "true", "order" to "relevance",
+                    "maxResults" to "50", "pageToken" to pagina,
+                )
+            )
+            o.optJSONArray("items").objetos().forEach { s ->
+                val sn = s.optJSONObject("snippet") ?: return@forEach
+                val id = sn.optJSONObject("resourceId")?.optString("channelId").orEmpty()
+                if (id.isNotBlank()) res += CanalYt(id, sn.optString("title"))
+            }
+            pagina = o.optString("nextPageToken").ifBlank { null }
+        } while (pagina != null && res.size < maximo)
+        return res.take(maximo)
+    }
+
+    /** Videos a los que les diste 👍 (necesita sesión). */
+    fun meGusta(pagina: String? = null): PaginaVideos {
+        val o = pedir(
+            "videos", mapOf(
+                "part" to "snippet,contentDetails", "myRating" to "like",
+                "maxResults" to "24", "pageToken" to pagina, "hl" to "es_419",
+            )
+        )
+        return PaginaVideos(o.optJSONArray("items").objetos().map(::videoDeItem), o.optString("nextPageToken").ifBlank { null })
+    }
+
+    /** Nombre de tu canal / cuenta (necesita sesión). */
+    fun miNombre(): String {
+        val o = pedir("channels", mapOf("part" to "snippet", "mine" to "true"))
+        return o.optJSONArray("items").objetos().firstOrNull()?.optJSONObject("snippet")?.optString("title").orEmpty()
+    }
 
     private val base = "https://www.googleapis.com/youtube/v3/"
 
@@ -272,13 +310,15 @@ class YouTubeApi(private val clave: String) {
     }
 
     private fun pedir(recurso: String, parametros: Map<String, String?>): JSONObject {
-        val consulta = (parametros + ("key" to clave))
+        // Con sesión se usa el token; si no, la clave de API.
+        val consulta = (if (token != null) parametros else parametros + ("key" to clave))
             .filterValues { !it.isNullOrBlank() }
             .entries.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
         val con = URL(base + recurso + "?" + consulta).openConnection() as HttpURLConnection
         con.connectTimeout = 8000
         con.readTimeout = 8000
         con.setRequestProperty("User-Agent", Fuentes.AGENTE)
+        if (token != null) con.setRequestProperty("Authorization", "Bearer $token")
         try {
             val codigo = con.responseCode
             val cuerpo = (if (codigo in 200..299) con.inputStream else con.errorStream)

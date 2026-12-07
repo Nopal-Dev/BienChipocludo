@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -48,7 +49,7 @@ import org.json.JSONArray
  */
 class YoutubeActivity : AppCompatActivity() {
 
-    private enum class Lista { CANALES, TENDENCIAS, BUSQUEDA, HISTORIAL }
+    private enum class Lista { CANALES, TENDENCIAS, BUSQUEDA, HISTORIAL, ME_GUSTA }
 
     companion object {
         // Mismas preferencias que MainActivity (archivo "tele").
@@ -76,6 +77,8 @@ class YoutubeActivity : AppCompatActivity() {
     private lateinit var adaptador: AdaptadorVideos
     private lateinit var botones: List<TextView>
     private lateinit var botonTendencias: TextView
+    private lateinit var botonCuenta: TextView
+    private lateinit var cuenta: CuentaYouTube
 
     private var lista = Lista.CANALES
     private var textoBuscado = ""
@@ -90,6 +93,13 @@ class YoutubeActivity : AppCompatActivity() {
     private val ocultarAviso = Runnable { aviso.visibility = View.GONE }
 
     private val origen get() = "https://$packageName"
+
+    /** Hay forma de usar la API oficial: con tu sesión de YouTube o con la clave. */
+    private val puedeUsarApi: Boolean get() = clave.isNotBlank() || cuenta.conectada
+
+    /** Cliente de la API: con tu sesión si iniciaste, si no con la clave. Llamar en hilo de fondo. */
+    private fun apiActual(): YouTubeApi =
+        if (cuenta.conectada) YouTubeApi(clave, cuenta.tokenVigente()) else YouTubeApi(clave)
 
     private val clave: String
         get() = prefs.getString(K_CLAVE, "").orEmpty().trim().ifBlank { BuildConfig.YOUTUBE_API_KEY.trim() }
@@ -120,7 +130,10 @@ class YoutubeActivity : AppCompatActivity() {
         val botonClave = findViewById<TextView>(R.id.botonClaveYt)
         val volver = findViewById<TextView>(R.id.botonVolverTv)
         botonTendencias = tendencias
-        botones = listOf(misCanales, tendencias, historial, botonClave, volver)
+        botonCuenta = findViewById(R.id.botonCuentaYt)
+        cuenta = CuentaYouTube(prefs)
+        botonCuenta.setOnClickListener { abrirCuenta() }
+        botones = listOf(misCanales, tendencias, historial, botonCuenta, botonClave, volver)
         // Si ya estás en "Mis canales", volver a presionarlo abre la lista para agregar/quitar.
         misCanales.setOnClickListener { if (lista == Lista.CANALES) administrarCanales() else mostrarMisCanales() }
         tendencias.setOnClickListener { mostrarTendencias() }
@@ -200,7 +213,7 @@ class YoutubeActivity : AppCompatActivity() {
 
     /** Sin clave no hay buscador ni tendencias: se esconden para no confundir. */
     private fun actualizarCabecera() {
-        val conClave = clave.isNotBlank()
+        val conClave = puedeUsarApi
         buscador.visibility = if (conClave) View.VISIBLE else View.GONE
         botonTendencias.visibility = if (conClave) View.VISIBLE else View.GONE
     }
@@ -226,10 +239,13 @@ class YoutubeActivity : AppCompatActivity() {
     private fun mostrarMisCanales() {
         lista = Lista.CANALES
         siguienteToken = null
-        seccion.text = "⭐ Mis canales · presiona ⭐ otra vez para agregar o quitar canales" +
-            if (clave.isNotBlank()) "  ·  🔑 activa" else "  ·  sin clave"
+        seccion.text = when {
+            cuenta.conectada -> "⭐ Lo nuevo de tus suscripciones · 👤 ${cuenta.nombre.ifBlank { "sesión iniciada" }}"
+            else -> "⭐ Mis canales · presiona ⭐ otra vez para agregar o quitar canales" +
+                (if (clave.isNotBlank()) "  ·  🔑 activa" else "  ·  sin clave") + "  ·  👤 inicia sesión para ver tus suscripciones"
+        }
         val seguidos = canalesSeguidos()
-        if (seguidos.isEmpty()) {
+        if (seguidos.isEmpty() && !cuenta.conectada) {
             adaptador.reemplazar(emptyList())
             mostrarEstado("No sigues ningún canal.\nPresiona ⭐ Mis canales para agregar uno, o ☰ mientras ves un video.")
             botones[0].requestFocus()
@@ -259,6 +275,21 @@ class YoutubeActivity : AppCompatActivity() {
      */
     private suspend fun bajarMisCanales(seguidos: List<CanalYt>): Triple<List<CanalYt>, List<Video>, String?> {
         var errorApi: String? = null
+        // Con sesión: lo nuevo de TUS suscripciones de YouTube (la lista local no se toca).
+        if (cuenta.conectada) {
+            try {
+                val api = apiActual()
+                val subs = api.suscripciones(50)
+                val videos = api.videosDeCanales(subs.map { it.id }, porCanal = 6)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.publicado }
+                    .take(MAX_VIDEOS_CANALES)
+                if (videos.isNotEmpty()) return Triple(seguidos, videos, null)
+                errorApi = if (subs.isEmpty()) "Tu cuenta no tiene suscripciones." else null
+            } catch (e: Exception) {
+                errorApi = e.message
+            }
+        }
         if (clave.isNotBlank()) {
             try {
                 val api = YouTubeApi(clave)
@@ -307,6 +338,14 @@ class YoutubeActivity : AppCompatActivity() {
     }
 
     private fun administrarCanales() {
+        if (cuenta.conectada) {
+            AlertDialog.Builder(this)
+                .setTitle("⭐ Tus suscripciones")
+                .setMessage("Con tu sesión iniciada aquí salen tus suscripciones de YouTube. Para agregar o quitar canales, suscríbete o cancela la suscripción en YouTube.")
+                .setPositiveButton("Ok", null)
+                .show()
+            return
+        }
         val seguidos = canalesSeguidos()
         val opciones = listOf("➕ Agregar canal", "↺ Restaurar los de fábrica") + seguidos.map { "✖  ${it.nombre}" }
         AlertDialog.Builder(this)
@@ -359,8 +398,8 @@ class YoutubeActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (clave.isNotBlank()) {
-                        try { YouTubeApi(clave).resolverCanal(texto) } catch (_: Exception) { FeedsYouTube.resolver(texto) }
+                    if (puedeUsarApi) {
+                        try { apiActual().resolverCanal(texto) } catch (_: Exception) { FeedsYouTube.resolver(texto) }
                     } else FeedsYouTube.resolver(texto)
                 }
             }
@@ -400,7 +439,7 @@ class YoutubeActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Con clave
 
     private fun mostrarTendencias() {
-        if (clave.isBlank()) { mostrarSinClave(); return }
+        if (!puedeUsarApi) { mostrarSinClave(); return }
         lista = Lista.TENDENCIAS
         seccion.text = "🔥 Tendencias en México"
         cargarPrimeraPagina { api -> api.tendencias() }
@@ -409,7 +448,7 @@ class YoutubeActivity : AppCompatActivity() {
     private fun buscar(texto: String) {
         val q = texto.trim()
         if (q.isEmpty()) return
-        if (clave.isBlank()) { mostrarSinClave(); return }
+        if (!puedeUsarApi) { mostrarSinClave(); return }
         lista = Lista.BUSQUEDA
         textoBuscado = q
         seccion.text = "🔎 Resultados para “$q”"
@@ -437,7 +476,7 @@ class YoutubeActivity : AppCompatActivity() {
                 "4. Pégala aquí en 🔑, o guárdala en GitHub como el secreto YOUTUBE_API_KEY\n" +
                 "    para que venga incluida en el APK."
         )
-        botones[3].requestFocus()
+        botonCuenta.requestFocus()
     }
 
     private fun cargarPrimeraPagina(pedir: (YouTubeApi) -> PaginaVideos) {
@@ -445,10 +484,9 @@ class YoutubeActivity : AppCompatActivity() {
         siguienteToken = null
         adaptador.reemplazar(emptyList())
         mostrarEstado("Cargando… 💫")
-        val api = YouTubeApi(clave)
         val listaPedida = lista
         lifecycleScope.launch {
-            val resultado = withContext(Dispatchers.IO) { runCatching { pedir(api) } }
+            val resultado = withContext(Dispatchers.IO) { runCatching { pedir(apiActual()) } }
             cargando = false
             if (lista != listaPedida) return@launch
             resultado.onSuccess { pagina ->
@@ -465,14 +503,20 @@ class YoutubeActivity : AppCompatActivity() {
     /** Carga perezosa: siguiente página cuando la rejilla se acerca al final. */
     private fun cargarMas() {
         val token = siguienteToken ?: return
-        if (cargando || lista == Lista.HISTORIAL || lista == Lista.CANALES || clave.isBlank()) return
+        if (cargando || lista == Lista.HISTORIAL || lista == Lista.CANALES || !puedeUsarApi) return
         cargando = true
-        val api = YouTubeApi(clave)
         val listaPedida = lista
         val q = textoBuscado
         lifecycleScope.launch {
             val resultado = withContext(Dispatchers.IO) {
-                runCatching { if (listaPedida == Lista.BUSQUEDA) api.buscar(q, token) else api.tendencias(token) }
+                runCatching {
+                    val api = apiActual()
+                    when (listaPedida) {
+                        Lista.BUSQUEDA -> api.buscar(q, token)
+                        Lista.ME_GUSTA -> api.meGusta(token)
+                        else -> api.tendencias(token)
+                    }
+                }
             }
             cargando = false
             if (lista != listaPedida) return@launch
@@ -498,6 +542,115 @@ class YoutubeActivity : AppCompatActivity() {
         rejilla.post {
             rejilla.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() ?: rejilla.requestFocus()
         }
+    }
+
+    // ================================================================ Cuenta (inicio de sesión)
+
+    private fun abrirCuenta() {
+        when {
+            !CuentaYouTube.configurada -> AlertDialog.Builder(this)
+                .setTitle("👤 Iniciar sesión")
+                .setMessage(
+                    "Para iniciar sesión falta configurar un \"ID de cliente de OAuth\" de Google " +
+                        "(tipo \"TV y dispositivos de entrada limitada\") y guardarlo en GitHub como los secretos " +
+                        "YOUTUBE_OAUTH_CLIENT_ID y YOUTUBE_OAUTH_CLIENT_SECRET. Los pasos están en el README."
+                )
+                .setPositiveButton("Ok", null)
+                .show()
+            cuenta.conectada -> AlertDialog.Builder(this)
+                .setTitle("👤 ${cuenta.nombre.ifBlank { "Tu cuenta" }}")
+                .setItems(arrayOf("⭐ Lo nuevo de tus suscripciones", "👍 Videos que te gustaron", "🚪 Cerrar sesión")) { _, cual ->
+                    when (cual) {
+                        0 -> mostrarMisCanales()
+                        1 -> mostrarMeGusta()
+                        2 -> cerrarSesion()
+                    }
+                }
+                .setNegativeButton("Cerrar", null)
+                .show()
+            else -> iniciarSesion()
+        }
+    }
+
+    private fun mostrarMeGusta() {
+        lista = Lista.ME_GUSTA
+        seccion.text = "👍 Videos que te gustaron"
+        cargarPrimeraPagina { api -> api.meGusta() }
+    }
+
+    private fun cerrarSesion() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { cuenta.cerrarSesion() }
+            Toast.makeText(this@YoutubeActivity, "Cerraste sesión de YouTube 👋", Toast.LENGTH_SHORT).show()
+            actualizarCabecera()
+            mostrarMisCanales()
+        }
+    }
+
+    /**
+     * Muestra un código y espera a que lo autorices desde el celular en google.com/device.
+     * Revisa cada pocos segundos; si cierras la ventana se cancela.
+     */
+    private fun iniciarSesion() {
+        val d = resources.displayMetrics.density
+        val instrucciones = TextView(this).apply {
+            text = "Pidiendo un código a Google… 💫"
+            textSize = 16f
+            setPadding((24 * d).toInt(), (12 * d).toInt(), (24 * d).toInt(), 0)
+        }
+        val codigoVista = TextView(this).apply {
+            textSize = 40f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            letterSpacing = 0.12f
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, (16 * d).toInt(), 0, (8 * d).toInt())
+        }
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(instrucciones)
+            addView(codigoVista)
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle("👤 Iniciar sesión en YouTube")
+            .setView(caja)
+            .setNegativeButton("Cancelar", null)
+            .show()
+
+        val trabajo = lifecycleScope.launch {
+            val codigo = withContext(Dispatchers.IO) { runCatching { cuenta.pedirCodigo() } }.getOrElse { e ->
+                instrucciones.text = "😿 ${e.message}"
+                return@launch
+            }
+            instrucciones.text = "1. En tu celular o compu entra a:\n     ${codigo.url.removePrefix("https://")}\n" +
+                "2. Escribe este código y elige tu cuenta:"
+            codigoVista.text = codigo.codigoUsuario
+            var espera = codigo.intervaloSeg.coerceAtLeast(5) * 1000L
+            val limite = System.currentTimeMillis() + codigo.expiraSeg * 1000L
+            while (System.currentTimeMillis() < limite) {
+                delay(espera)
+                when (val r = withContext(Dispatchers.IO) { cuenta.revisar(codigo) }) {
+                    CuentaYouTube.Resultado.Pendiente -> Unit
+                    CuentaYouTube.Resultado.MasLento -> espera += 5000
+                    CuentaYouTube.Resultado.Listo -> {
+                        val nombre = withContext(Dispatchers.IO) { runCatching { apiActual().miNombre() }.getOrDefault("") }
+                        cuenta.nombre = nombre
+                        dialogo.dismiss()
+                        Toast.makeText(this@YoutubeActivity, "¡Hola${if (nombre.isBlank()) "" else ", $nombre"}! 👋", Toast.LENGTH_LONG).show()
+                        actualizarCabecera()
+                        mostrarMisCanales()
+                        return@launch
+                    }
+                    is CuentaYouTube.Resultado.Error -> {
+                        instrucciones.text = "😿 ${r.mensaje}"
+                        codigoVista.text = ""
+                        return@launch
+                    }
+                }
+            }
+            instrucciones.text = "El código caducó. Cierra y vuelve a intentarlo."
+            codigoVista.text = ""
+        }
+        dialogo.setOnDismissListener { trabajo.cancel() }
     }
 
     // ================================================================ Historial

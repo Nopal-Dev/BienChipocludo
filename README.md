@@ -106,6 +106,13 @@ El botón **▶** de arriba abre la sección de YouTube, dentro de la misma app:
 2. En **Credenciales → Crear credenciales → Clave de API**, cópiala.
 3. Guárdala en GitHub como secreto **`YOUTUBE_API_KEY`** (Settings → Secrets and variables → Actions) para que venga dentro del APK, o pégala en la app con **🔑**.
 
+**Iniciar sesión (👤, opcional):** con tu cuenta, ⭐ muestra lo nuevo de **tus suscripciones** de YouTube, tienes **👍 Videos que te gustaron**, y el buscador y 🔥 funcionan aunque no haya clave. Se inicia sesión al estilo tele: la app muestra un código y lo escribes en **google.com/device** desde tu celular. La app solo pide permiso de *ver* tu cuenta (no puede publicar ni borrar nada).
+
+Para activarlo (una sola vez, en el mismo proyecto de Google Cloud de la clave):
+1. [Google Auth Platform → Público](https://console.cloud.google.com/auth/audience): tipo de usuario **Externo**, y dale **Publicar app** (si la dejas "En prueba", la sesión caduca cada 7 días). Al iniciar sesión Google avisará que la app no está verificada: es normal para apps personales; elige *Configuración avanzada → Ir a…*.
+2. [Clientes → Crear cliente](https://console.cloud.google.com/auth/clients/create): tipo **TV y dispositivos de entrada limitada**. Copia el **ID de cliente** y el **Secreto del cliente**.
+3. En GitHub guarda los secretos **`YOUTUBE_OAUTH_CLIENT_ID`** y **`YOUTUBE_OAUTH_CLIENT_SECRET`** y vuelve a compilar.
+
 La cuota gratis es de 10,000 unidades al día: una búsqueda gasta ~100 y una página de tendencias ~1 (unas 100 búsquedas diarias).
 
 ## Estructura
