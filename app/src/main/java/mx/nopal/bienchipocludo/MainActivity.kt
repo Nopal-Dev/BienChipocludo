@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var botonActualizar: TextView
     private lateinit var botonAjustes: TextView
     private lateinit var botonTema: TextView
+    private lateinit var botonYoutube: TextView
     private lateinit var botonSalir: TextView
     private lateinit var titulo: TextView
     private lateinit var subtitulo: TextView
@@ -162,6 +163,7 @@ class MainActivity : AppCompatActivity() {
         botonActualizar = findViewById(R.id.botonActualizar)
         botonAjustes = findViewById(R.id.botonAjustes)
         botonTema = findViewById(R.id.botonTema)
+        botonYoutube = findViewById(R.id.botonYoutube)
         botonSalir = findViewById(R.id.botonSalir)
         titulo = findViewById(R.id.titulo)
         subtitulo = findViewById(R.id.subtitulo)
@@ -204,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         botonActualizar.setOnClickListener { buscarActualizacion(silencioso = false) }
         botonAjustes.setOnClickListener { abrirAjustes() }
         botonTema.setOnClickListener { abrirPersonalizar() }
+        botonYoutube.setOnClickListener { startActivity(Intent(this, YoutubeActivity::class.java)) }
         botonSalir.setOnClickListener { finishAffinity() }
 
         recargar()
@@ -967,6 +970,7 @@ class MainActivity : AppCompatActivity() {
             b.background = t.pildora()
             b.setTextColor(t.textoPildora())
         }
+        botonYoutube.background = t.pildora()
         if (versionNueva != null) pintarBotonRegalo()
 
         panelInfo.background = t.redondo(t.panel, 20f)

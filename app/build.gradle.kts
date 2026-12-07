@@ -16,6 +16,9 @@ android {
         targetSdk = 34
         versionCode = numeroCompilacion
         versionName = "1.0.$numeroCompilacion"
+        // Clave de YouTube Data API v3 (secreto YOUTUBE_API_KEY en GitHub). Vacía = se pide en la app.
+        val claveYoutube = (System.getenv("YOUTUBE_API_KEY") ?: "").replace("\"", "")
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"$claveYoutube\"")
     }
 
     signingConfigs {
@@ -37,6 +40,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        buildConfig = true
     }
     kotlinOptions {
         jvmTarget = "17"

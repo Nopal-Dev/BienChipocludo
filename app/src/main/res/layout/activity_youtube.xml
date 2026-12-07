@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sección ▶ YouTube: buscador, tendencias, historial y reproductor a pantalla completa. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/raizYt"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/fondo_chipo">
+
+    <LinearLayout
+        android:id="@+id/catalogoYt"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="40dp"
+        android:paddingTop="24dp"
+        android:paddingEnd="36dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tituloYt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="casual"
+                android:text="▶ YouTube"
+                android:textColor="@color/uva"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <EditText
+                android:id="@+id/buscadorYt"
+                android:layout_width="220dp"
+                android:layout_height="48dp"
+                android:background="@drawable/buscador"
+                android:hint="🔎  Buscar en YouTube"
+                android:imeOptions="actionSearch|flagNoExtractUi"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:textColor="@color/uva"
+                android:textColorHint="@color/uva_suave"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/botonTendencias"
+                style="@style/PildoraYt"
+                android:text="🔥 Tendencias" />
+
+            <TextView
+                android:id="@+id/botonHistorial"
+                style="@style/PildoraYt"
+                android:text="🕘 Historial" />
+
+            <TextView
+                android:id="@+id/botonClaveYt"
+                style="@style/PildoraYt"
+                android:layout_width="48dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:text="🔑" />
+
+            <TextView
+                android:id="@+id/botonVolverTv"
+                style="@style/PildoraYt"
+                android:text="📺 Tele" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/seccionYt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="@color/uva_suave"
+            android:textSize="15sp" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rejillaYt"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingTop="8dp"
+                android:paddingBottom="24dp" />
+
+            <TextView
+                android:id="@+id/estadoYt"
+                android:layout_width="560dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:textColor="@color/uva"
+                android:textSize="17sp"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Reproductor a pantalla completa -->
+    <FrameLayout
+        android:id="@+id/capaReproductorYt"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF000000"
+        android:visibility="gone">
+
+        <WebView
+            android:id="@+id/webYt"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:focusable="false"
+            android:focusableInTouchMode="false" />
+
+        <LinearLayout
+            android:id="@+id/cartelYt"
+            android:layout_width="620dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="32dp"
+            android:background="@drawable/tarjeta_info"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/cartelTituloYt"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/uva"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/cartelCanalYt"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="@color/uva_suave"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="OK / ⏯ pausa · ◄ ► 10 s · ⏪ ⏩ 30 s · ▲ ▼ otro video · Atrás salir"
+                android:textColor="@color/uva_suave"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/avisoYt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/tarjeta_info"
+            android:paddingStart="22dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="12dp"
+            android:textColor="@color/uva"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
+</FrameLayout>

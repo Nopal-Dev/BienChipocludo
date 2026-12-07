@@ -92,6 +92,21 @@ de [PABLOPOM/m3u](https://github.com/PABLOPOM/m3u), agrupados por tipo (Noticias
 - El grupo **Comunitarios** es tele abierta que solo existe como retransmisión de terceros; puede fallar sin aviso.
 - Para regenerarlo en tu compu: `python herramientas/generar_canales_mexico.py --iptv … --db … --freetv …` (ver instrucciones dentro del script).
 
+## YouTube ▶
+
+El botón **▶** de arriba abre la sección de YouTube, dentro de la misma app:
+
+- **🔥 Tendencias** de México, **🔎 búsqueda** y **🕘 historial** de lo último que viste. Las tarjetas se cargan por partes conforme bajas.
+- Reproductor oficial de YouTube a pantalla completa: **OK/⏯** pausa, **◄ ►** 10 s, **⏪ ⏩** 30 s, **▲ ▼** siguiente/anterior video, **Atrás** sale. Al terminar un video sigue el próximo de la lista.
+- Algunos videos (sobre todo música con derechos) no se dejan ver fuera de YouTube; en ese caso la app ofrece abrirlo en la app oficial de YouTube.
+
+**Clave (gratis):** para buscar y ver tendencias se necesita una clave de *YouTube Data API v3*.
+1. En [console.cloud.google.com](https://console.cloud.google.com) crea un proyecto y activa **YouTube Data API v3**.
+2. En **Credenciales → Crear credenciales → Clave de API**, cópiala.
+3. Guárdala en GitHub como secreto **`YOUTUBE_API_KEY`** (Settings → Secrets and variables → Actions) para que venga dentro del APK, o pégala en la app con **🔑**.
+
+La cuota gratis es de 10,000 unidades al día: una búsqueda gasta ~100 y una página de tendencias ~1 (unas 100 búsquedas diarias).
+
 ## Estructura
 
 ```
