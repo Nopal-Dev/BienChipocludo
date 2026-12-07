@@ -677,27 +677,6 @@ class MainActivity : AppCompatActivity() {
         imm.hideSoftInputFromWindow(buscador.windowToken, 0)
     }
 
-    private fun explicarSoloAntena(c: Canal) {
-        val nombre = normalizar(c.nombre)
-        val mensaje = buildString {
-            append("${c.nombre} (${c.numero}) es tele abierta que se transmite gratis por antena 📡.\n\n")
-            append("Para verlo aquí necesitas un sintonizador HDHomeRun conectado a tu módem y a una antena. ")
-            append("BienChipocludo lo encuentra solito y esta tarjeta se vuelve el canal en vivo.")
-            when (nombre) {
-                "las estrellas" -> append("\n\nEl directo del sitio oficial pide una cuenta de izzi. No encontré una señal HLS pública que pueda integrarse sin suscripción.")
-                "canal 5" -> append("\n\nCanal 5 tiene una sección oficial En vivo, pero no encontré una URL de señal abierta compatible con el reproductor. No voy a poner una retransmisión comunitaria como si fuera oficial.")
-                else -> if (c.grupo.equals("Televisa", ignoreCase = true)) {
-                    append("\n\nTodavía no hay una fuente de internet gratuita y reproducible verificada para este canal.")
-                }
-            }
-        }
-        AlertDialog.Builder(this)
-            .setTitle("📡 ${c.nombre}")
-            .setMessage(mensaje)
-            .setPositiveButton("Ok 💖", null)
-            .show()
-    }
-
     private fun abrirVix() {
         val lanzar = packageManager.getLaunchIntentForPackage(PAQUETE_VIX)
             ?: packageManager.getLeanbackLaunchIntentForPackage(PAQUETE_VIX)
