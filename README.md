@@ -4,9 +4,9 @@ App para ver la tele abierta gratis en Fire TV / Android TV, con una interfaz bi
 
 - **Catálogo con tarjetas y logos** de todos los canales, con **vista previa en vivo** del canal que tengas seleccionado.
 - **Buscador** por nombre, número (2.1, 11.1…) o grupo (Televisa, Cultura, Monterrey…).
-- **32 canales**: incluidos **Las Estrellas y Canal 5** con señales de internet y Nu9ve y Azteca 7 como canales disponibles por antena.
+- Catálogo de canales abiertos y gratuitos por internet; las fuentes disponibles se prueban y pueden tener respaldos.
 - **+300 canales de México extra** sacados de repos públicos de GitHub (iptv-org y Free-TV): regionales, estatales, Multimedios, Pluto TV y más. Se actualizan solos cada semana.
-- **Antena** mediante un sintonizador de red **HDHomeRun** (lo encuentra solo).
+- **HDHomeRun opcional**: puede sumar señales locales, pero no es necesario para usar los canales que tienen transmisión por internet.
 - **🎨 Personalizar**: modo claro u oscuro y 6 tonos (Chicle, Uva, Menta, Mandarina, Cielo, Fresa).
 - **Botón ⬇ Actualizar**: baja e instala la versión más nueva desde GitHub Releases.
 
@@ -40,7 +40,7 @@ Cada vez que hagas `git push`, se genera una versión nueva que se instala encim
 
 **En el catálogo:** muévete con las flechas (la vista previa cambia sola), OK para ver en grande, ☰ para ajustes.
 
-- **Favoritos ⭐:** con una tarjeta enfocada presiona **⏯ (play/pausa)**, o mantén OK y elige **⭐ Favorito**. Los favoritos siempre salen primero; vuelve a hacerlo para quitarlo.
+- **Favoritos ⭐:** con una tarjeta enfocada presiona **⏯ (play/pausa)** para agregarlos o quitarlos. Mantén OK para abrir la configuración del canal; ahí puedes subir o bajar su posición entre los favoritos. El orden se guarda.
 - Las tarjetas se cargan por partes conforme bajas, y los canales de internet llegan en segundo plano sin trabar la pantalla.
 
 **En pantalla completa:**
@@ -60,15 +60,13 @@ Abre la app en el último canal que viste.
 
 Para que el botón **Actualizar** pueda instalar, la primera vez dale permiso: Configuración → Mi Fire TV → Opciones para desarrolladores → Instalar apps desconocidas → BienChipocludo.
 
-## 4. Antena (HDHomeRun)
+## 4. Señales gratuitas por internet
 
-La Fire TV no puede usar una antena directamente, así que necesitas un **HDHomeRun** (SiliconDust) conectado al módem por cable de red, con la antena conectada a él. Para México sirve cualquier modelo ATSC (por ejemplo HDHomeRun FLEX DUO o CONNECT DUO).
+BienChipocludo reproduce direcciones de streaming compatibles (HLS/M3U) sin exigir una antena ni una suscripción. Algunas televisoras limitan ciertos programas o eventos por derechos de transmisión, por lo que una señal puede estar disponible solo en su sitio o aplicación oficial.
 
-1. Conecta antena y HDHomeRun, y haz el escaneo de canales una vez con la app oficial de HDHomeRun o entrando a `http://my.hdhomerun.com` desde la compu.
-2. Abre BienChipocludo: los canales disponibles por antena aparecen con su número de canal.
-3. Si no los encuentra solo, pon la IP del HDHomeRun en **☰ Ajustes** (la ves en la página del router o en la app de HDHomeRun).
-
-**Ojo con MPEG-2:** algunos canales en México transmiten video MPEG-2 y no todas las Fire TV lo decodifican. Si un canal de antena da error y tu HDHomeRun es modelo **EXTEND**, pon `mobile` en *Transcodificar* en Ajustes y el sintonizador lo convierte a H.264.
+- El HDHomeRun es opcional y solo agrega canales locales que ya recibe el sintonizador.
+- Si un canal no tiene una URL gratuita compatible, seguirá visible para que puedas revisar su configuración, pero la app avisará que todavía no hay una señal en línea; no inventa una dirección ni intenta reproducir el marcador interno `antena:`.
+- Las señales comunitarias pueden cambiar o dejar de funcionar. En el panel puedes probar cada URL, apagar las que fallen y elegir la predeterminada.
 
 ## 5. Agregar o arreglar canales de internet
 
@@ -80,7 +78,7 @@ Las televisoras a veces cambian sus direcciones. Si un canal deja de funcionar, 
 
 Canal 22 e Ingenio TV solo se ven desde México.
 
-## 6. Canales de México de repos públicos
+## 5. Canales de México de repos públicos
 
 Además de `canales.m3u` (que no se toca), la app carga `app/src/main/assets/canales_mexico.m3u`,
 con todos los canales mexicanos de [iptv-org/iptv](https://github.com/iptv-org/iptv) y
