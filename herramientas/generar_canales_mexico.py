@@ -6,6 +6,7 @@ publican los repos públicos iptv-org/iptv y Free-TV/IPTV, sin tocar canales.m3u
 Uso (desde la raíz del repo, con los repos clonados aparte):
   python herramientas/generar_canales_mexico.py \
       --iptv RUTA/iptv-org-iptv --db RUTA/iptv-org-database --freetv RUTA/Free-TV-IPTV
+      --freetv-m3u RUTA/playlist_mexico.m3u8 --pablopom RUTA/TELEVISION9
 
 Reglas:
 - Los canales que ya están en canales.m3u se saltan (esa lista no se mueve).
@@ -123,6 +124,8 @@ def main():
     ap.add_argument("--iptv", required=True, type=Path)
     ap.add_argument("--db", required=True, type=Path)
     ap.add_argument("--freetv", type=Path)
+    ap.add_argument("--freetv-m3u", type=Path, help="playlist_mexico.m3u8 de Free-TV/IPTV")
+    ap.add_argument("--pablopom", type=Path, help="TELEVISION9; solo se importan feeds MDStream de Multimedios incluidos en la lista permitida")
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
     args = ap.parse_args()
 
@@ -189,6 +192,41 @@ def main():
     if args.freetv and (args.freetv / "lists/mexico.md").exists():
         for nombre_crudo, url, logo, epg in leer_freetv(args.freetv / "lists/mexico.md"):
             agregar(epg if "." in epg else "", nombre_crudo, url, "", None, logo)
+
+    # Segunda lista de Free-TV: solo entradas declaradas como mexicanas y del grupo Mexico.
+    # Evita importar por accidente el resto de canales internacionales del archivo.
+    if args.freetv_m3u and args.freetv_m3u.exists():
+        for tvg_id, nombre_crudo, url, extinf in leer_m3u(args.freetv_m3u):
+            if 'tvg-country="MX"' not in extinf or 'group-title="Mexico"' not in extinf:
+                continue
+            if tvg_id.lower().endswith(".es"):
+                continue
+            agregar(tvg_id, nombre_crudo, url, extinf)
+
+    # PABLOPOM/TELEVISION9 mezcla señales abiertas con feeds de paga/no verificables.
+    # Importamos exclusivamente los cinco feeds MDStream de Multimedios identificados
+    # por nombre y dominio; nunca se procesa el resto de sus 288 entradas.
+    if args.pablopom and args.pablopom.exists():
+        permitidos = {
+            "multimedios cdmx": "Multimedios CDMX",
+            "multimedios mty": "Multimedios Monterrey",
+            "multimedios laguna": "Multimedios Laguna",
+            "multimedios gdl": "Multimedios Guadalajara",
+            "multimedios puebla": "Multimedios Puebla",
+        }
+        extinf_actual = None
+        for linea in args.pablopom.read_text(encoding="utf-8").splitlines():
+            linea = linea.strip()
+            if linea.startswith("#EXTINF"):
+                extinf_actual = linea
+            elif linea.startswith("http") and extinf_actual:
+                nombre_crudo = extinf_actual.split(",", 1)[-1].strip()
+                clave_nombre = normalizar(nombre_crudo.split(":")[-1])
+                host = (urlparse(linea).hostname or "").lower()
+                nombre_final = permitidos.get(clave_nombre)
+                if nombre_final and host == "mdstrm.com":
+                    agregar("", nombre_final, linea, extinf_actual, "Regionales")
+                extinf_actual = None
 
     def grupo_de(c, principal):
         if c["grupo_fijo"]:
