@@ -52,7 +52,7 @@ PAGA = re.compile(
 
 # Canales de señal abierta que en los repos solo existen como IP suelta. Se aceptan
 # (en el grupo "Comunitarios") porque son tele abierta; todo lo demás con IP suelta se omite.
-ABIERTOS_POR_IP = {"azteca 7 (internet)", "nu9ve (internet)"}
+ABIERTOS_POR_IP = {"azteca 7 (internet)", "nu9ve (internet)", "canal 5 (mexico)"}
 
 # Archivo de iptv-org -> grupo fijo (plataformas gratuitas con anuncios).
 GRUPO_POR_ARCHIVO = {
