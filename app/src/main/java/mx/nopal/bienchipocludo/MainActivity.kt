@@ -1037,14 +1037,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun nombresPerfiles(): MutableList<String> =
-        prefs.getString(K_PERFILES, "").orEmpty().split("\\n")
+        prefs.getString(K_PERFILES, "").orEmpty().split("\n")
             .filter { it.isNotBlank() }.toMutableList()
 
     private fun guardarPerfil(nombre: String, activar: Boolean = true) {
         val perfiles = nombresPerfiles()
         if (nombre !in perfiles) perfiles.add(nombre)
         prefs.edit()
-            .putString(K_PERFILES, perfiles.joinToString("\\n"))
+            .putString(K_PERFILES, perfiles.joinToString("\n"))
             .putString(K_PERFIL_DATOS + nombre, capturarPerfil())
             .apply()
         if (activar) prefs.edit().putString(K_PERFIL_ACTIVO, nombre).apply()
@@ -1087,6 +1087,7 @@ class MainActivity : AppCompatActivity() {
         val json = try { JSONObject(prefs.getString(K_PERFIL_DATOS + nombre, "{}").orEmpty()) }
         catch (_: Exception) { return }
         val editor = prefs.edit()
+        clavesDePerfil().forEach { editor.remove(it) }
         val claves = json.keys()
         while (claves.hasNext()) {
             val clave = claves.next()
@@ -1160,7 +1161,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("Se borrará la configuración guardada de este perfil. No se puede deshacer.")
             .setPositiveButton("Eliminar") { _, _ ->
                 val perfiles = nombresPerfiles().apply { remove(nombre) }
-                val editor = prefs.edit().putString(K_PERFILES, perfiles.joinToString("\\n"))
+                val editor = prefs.edit().putString(K_PERFILES, perfiles.joinToString("\n"))
                     .remove(K_PERFIL_DATOS + nombre)
                 if (prefs.getString(K_PERFIL_ACTIVO, null) == nombre) editor.remove(K_PERFIL_ACTIVO)
                 editor.apply()
