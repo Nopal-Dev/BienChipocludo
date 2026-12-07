@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
         private const val NUMERO_INICIAL_EXTRA = 5001
         private const val K_FAVORITOS = "favoritos"
         private const val MS_MANTENER_OK = 800L
+        private const val MS_CONFIRMAR_FUENTE = 10_000L
         private const val PAQUETE_VIX = "com.univision.prendetv"
         private const val VOLUMEN_PREVIA = 0.6f
     }
@@ -136,6 +137,7 @@ class MainActivity : AppCompatActivity() {
     private var indiceFuenteActual = 0
     private var urlFuenteActual: String? = null
     private var urlEnPrueba: String? = null
+    private var confirmacionFuentePendiente: Runnable? = null
     private var mantenerOkAtendido = false
     private var canalMantenido: Canal? = null   // canal cuyo panel abre el OK sostenido
     private var cargaActual: Job? = null
@@ -258,11 +260,42 @@ class MainActivity : AppCompatActivity() {
                 if (estado == Player.STATE_READY) {
                     aviso.visibility = View.GONE
                     reintentos = 0
-                    urlFuenteActual?.let { marcarFuenteFallida(it, false) }
-                    if (urlEnPrueba != null && urlEnPrueba == urlFuenteActual) {
-                        urlEnPrueba = null
-                        Toast.makeText(this@MainActivity, "La señal abrió correctamente. Déjala unos segundos para confirmar que se mantiene.", Toast.LENGTH_LONG).show()
+                    // No declaramos una fuente como buena por llegar brevemente a READY:
+                    // debe mantenerse estable durante 10 segundos continuos.
+                    confirmacionFuentePendiente?.let(manejador::removeCallbacks)
+                    val canalConfirmado = actual
+                    val urlConfirmada = urlFuenteActual
+                    if (canalConfirmado != null && urlConfirmada != null) {
+                        val confirmar = Runnable {
+                            val sigueSiendoLaMisma = actual?.url == canalConfirmado.url &&
+                                urlFuenteActual == urlConfirmada &&
+                                reproductor?.playbackState == Player.STATE_READY &&
+                                reproductor?.playWhenReady == true
+                            if (sigueSiendoLaMisma) {
+                                marcarFuenteFallida(urlConfirmada, false)
+                                val clavePreferida = K_FUENTE_PREFERIDA + canalConfirmado.url
+                                val anterior = prefs.getString(clavePreferida, null)
+                                prefs.edit().putString(clavePreferida, urlConfirmada).apply()
+                                if (anterior != urlConfirmada) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "✓ Señal estable guardada para ${canalConfirmado.nombre}. La usaré primero la próxima vez.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                if (urlEnPrueba == urlConfirmada) urlEnPrueba = null
+                            }
+                            confirmacionFuentePendiente = null
+                        }
+                        confirmacionFuentePendiente = confirmar
+                        manejador.postDelayed(confirmar, MS_CONFIRMAR_FUENTE)
                     }
+                    if (urlEnPrueba != null && urlEnPrueba == urlFuenteActual) {
+                        Toast.makeText(this@MainActivity, "La señal abrió. Estoy comprobando que se mantenga estable…", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    confirmacionFuentePendiente?.let(manejador::removeCallbacks)
+                    confirmacionFuentePendiente = null
                 }
             }
         })
@@ -336,6 +369,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun alFallar(error: PlaybackException) {
+        confirmacionFuentePendiente?.let(manejador::removeCallbacks)
+        confirmacionFuentePendiente = null
         val p = reproductor ?: return
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             p.seekToDefaultPosition()
