@@ -180,6 +180,72 @@ class YouTubeApi(private val clave: String) {
         return PaginaVideos(detalles(ids), o.optString("nextPageToken").ifBlank { null })
     }
 
+    /** Canal a partir de su @usuario, link o ID (1 unidad). */
+    fun resolverCanal(texto: String): CanalYt {
+        val t = texto.trim()
+        val id = Regex("""UC[\w-]{22}""").find(t)?.value
+        val usuario = t.substringAfter("youtube.com/", t).removePrefix("@").substringBefore('/').substringBefore('?').trim()
+        val o = pedir(
+            "channels",
+            if (id != null) mapOf("part" to "snippet", "id" to id)
+            else mapOf("part" to "snippet", "forHandle" to "@$usuario"),
+        )
+        val item = o.optJSONArray("items").objetos().firstOrNull()
+            ?: throw IOException(if (id != null) "No encontré ese canal" else "No encontré el canal @$usuario")
+        return CanalYt(item.optString("id"), item.optJSONObject("snippet")?.optString("title").orEmpty(), if (id == null) usuario else "")
+    }
+
+    /**
+     * Últimos videos de varios canales usando su lista de "subidas" (1 unidad por canal
+     * + 1 por cada 50 videos para la duración). Quita los Shorts (60 s o menos).
+     */
+    fun videosDeCanales(ids: List<String>, porCanal: Int = 12): List<Video> {
+        val basicos = ids.flatMap { id ->
+            try {
+                val o = pedir(
+                    "playlistItems", mapOf(
+                        "part" to "snippet,contentDetails",
+                        "playlistId" to "UU" + id.removePrefix("UC"),
+                        "maxResults" to porCanal.toString(),
+                    )
+                )
+                o.optJSONArray("items").objetos().mapNotNull { it ->
+                    val sn = it.optJSONObject("snippet") ?: return@mapNotNull null
+                    val vid = sn.optJSONObject("resourceId")?.optString("videoId")?.ifBlank { null } ?: return@mapNotNull null
+                    Video(
+                        id = vid,
+                        titulo = sn.optString("title"),
+                        canal = sn.optString("videoOwnerChannelTitle").ifBlank { sn.optString("channelTitle") },
+                        miniatura = "https://i.ytimg.com/vi/$vid/mqdefault.jpg",
+                        canalId = id,
+                        publicado = it.optJSONObject("contentDetails")?.optString("videoPublishedAt")
+                            ?.ifBlank { null } ?: sn.optString("publishedAt"),
+                    )
+                }
+            } catch (e: IOException) {
+                if (e.message?.contains("cuota") == true || e.message?.contains("clave") == true) throw e
+                emptyList()   // canal sin videos o borrado: se salta
+            }
+        }
+        // Duraciones (y quitar Shorts / privados), de 50 en 50.
+        val duraciones = HashMap<String, String>()
+        val segundos = HashMap<String, Int>()
+        val vivos = HashSet<String>()
+        basicos.map { it.id }.distinct().chunked(50).forEach { grupo ->
+            val o = pedir("videos", mapOf("part" to "contentDetails,snippet", "id" to grupo.joinToString(",")))
+            o.optJSONArray("items").objetos().forEach { v ->
+                val iso = v.optJSONObject("contentDetails")?.optString("duration").orEmpty()
+                duraciones[v.optString("id")] = duracionLegible(iso)
+                segundos[v.optString("id")] = segundosDe(iso)
+                if (v.optJSONObject("snippet")?.optString("liveBroadcastContent") == "live") vivos += v.optString("id")
+            }
+        }
+        return basicos
+            .filter { it.id in duraciones }                       // existe y es público
+            .filter { it.id in vivos || (segundos[it.id] ?: 0) > 60 }  // sin Shorts
+            .map { it.copy(duracion = duraciones[it.id].orEmpty(), enVivo = it.id in vivos) }
+    }
+
     /** La búsqueda no trae duración: se piden los detalles de esos videos (cuesta 1 unidad). */
     private fun detalles(ids: List<String>): List<Video> {
         if (ids.isEmpty()) return emptyList()
@@ -237,6 +303,13 @@ class YouTubeApi(private val clave: String) {
     }
 
     companion object {
+        fun segundosDe(iso: String): Int {
+            val m = Regex("""P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""").matchEntire(iso) ?: return 0
+            val (d, h, min, s) = m.destructured
+            return ((d.toIntOrNull() ?: 0) * 24 + (h.toIntOrNull() ?: 0)) * 3600 +
+                (min.toIntOrNull() ?: 0) * 60 + (s.toIntOrNull() ?: 0)
+        }
+
         /** "PT1H2M3S" -> "1:02:03" ; "PT4M5S" -> "4:05". */
         fun duracionLegible(iso: String): String {
             val m = Regex("""P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""").matchEntire(iso) ?: return ""

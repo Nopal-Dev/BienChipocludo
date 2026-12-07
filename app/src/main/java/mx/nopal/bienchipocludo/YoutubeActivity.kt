@@ -226,7 +226,8 @@ class YoutubeActivity : AppCompatActivity() {
     private fun mostrarMisCanales() {
         lista = Lista.CANALES
         siguienteToken = null
-        seccion.text = "⭐ Mis canales · presiona ⭐ otra vez para agregar o quitar canales"
+        seccion.text = "⭐ Mis canales · presiona ⭐ otra vez para agregar o quitar canales" +
+            if (clave.isNotBlank()) "  ·  🔑 activa" else "  ·  sin clave"
         val seguidos = canalesSeguidos()
         if (seguidos.isEmpty()) {
             adaptador.reemplazar(emptyList())
@@ -238,19 +239,54 @@ class YoutubeActivity : AppCompatActivity() {
         adaptador.reemplazar(emptyList())
         mostrarEstado("Buscando lo nuevo de tus canales… 💫")
         lifecycleScope.launch {
-            val (canales, videos) = withContext(Dispatchers.IO) { bajarMisCanales(seguidos) }
+            val (canales, videos, error) = withContext(Dispatchers.IO) { bajarMisCanales(seguidos) }
             cargando = false
             // Guarda los IDs que se averiguaron a partir de los @usuario.
             if (canales != seguidos) guardarCanales(canales)
             if (lista != Lista.CANALES) return@launch
             adaptador.reemplazar(videos)
-            if (videos.isEmpty()) mostrarEstado("😿 No pude traer videos. Revisa el internet e intenta otra vez.") else ocultarEstado()
+            if (videos.isEmpty()) {
+                mostrarEstado("😿 No pude traer videos de tus canales." + (error?.let { "\n\n$it" } ?: ""))
+            } else ocultarEstado()
             enfocarPrimero()
         }
     }
 
-    /** Baja los feeds de todos los canales en paralelo (de 6 en 6) y los junta por fecha. */
-    private suspend fun bajarMisCanales(seguidos: List<CanalYt>): Pair<List<CanalYt>, List<Video>> = coroutineScope {
+    /**
+     * Con clave usa la API oficial (estable y barata: ~1 unidad por canal). Sin clave, o si
+     * la API falla, usa los feeds públicos de YouTube, que a veces no responden.
+     * Regresa los canales (con IDs resueltos), los videos y un mensaje de error si hubo.
+     */
+    private suspend fun bajarMisCanales(seguidos: List<CanalYt>): Triple<List<CanalYt>, List<Video>, String?> {
+        var errorApi: String? = null
+        if (clave.isNotBlank()) {
+            try {
+                val api = YouTubeApi(clave)
+                val canales = seguidos.map { c ->
+                    if (c.id.isNotBlank()) c else
+                        try { api.resolverCanal("@" + c.usuario).let { r -> c.copy(id = r.id) } } catch (_: Exception) { c }
+                }
+                val videos = api.videosDeCanales(canales.map { it.id }.filter { it.isNotBlank() })
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.publicado }
+                    .take(MAX_VIDEOS_CANALES)
+                if (videos.isNotEmpty()) return Triple(canales, videos, null)
+            } catch (e: Exception) {
+                errorApi = e.message
+            }
+        }
+        val (canales, videos) = bajarFeeds(seguidos)
+        val error = when {
+            videos.isNotEmpty() -> null
+            errorApi != null -> errorApi
+            clave.isBlank() -> "Los feeds públicos de YouTube no respondieron (a veces fallan por horas). Con una clave en 🔑 funciona siempre."
+            else -> null
+        }
+        return Triple(canales, videos, error)
+    }
+
+    /** Baja los feeds públicos de todos los canales en paralelo (de 6 en 6) y los junta por fecha. */
+    private suspend fun bajarFeeds(seguidos: List<CanalYt>): Pair<List<CanalYt>, List<Video>> = coroutineScope {
         val turnos = Semaphore(6)
         val resultados = seguidos.map { c ->
             async {
@@ -321,7 +357,13 @@ class YoutubeActivity : AppCompatActivity() {
         if (texto.isBlank()) return
         Toast.makeText(this, "Buscando el canal…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { FeedsYouTube.resolver(texto) } }
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (clave.isNotBlank()) {
+                        try { YouTubeApi(clave).resolverCanal(texto) } catch (_: Exception) { FeedsYouTube.resolver(texto) }
+                    } else FeedsYouTube.resolver(texto)
+                }
+            }
             r.onSuccess { canal -> seguir(canal) }
                 .onFailure { e -> Toast.makeText(this@YoutubeActivity, "😿 ${e.message}", Toast.LENGTH_LONG).show() }
         }
@@ -489,7 +531,8 @@ class YoutubeActivity : AppCompatActivity() {
             val d = resources.displayMetrics.density
             setPadding((22 * d).toInt(), (8 * d).toInt(), (22 * d).toInt(), 0)
             addView(TextView(context).apply {
-                text = "Opcional: con una clave de YouTube Data API v3 (gratis en console.cloud.google.com) se activan el buscador y 🔥 Tendencias. \"Mis canales\" funciona sin clave."
+                text = (if (BuildConfig.YOUTUBE_API_KEY.isNotBlank()) "✅ Este APK ya trae una clave incluida (termina en …${BuildConfig.YOUTUBE_API_KEY.takeLast(4)}). Solo escribe otra aquí si quieres reemplazarla.\n\n" else "") +
+                    "Opcional: con una clave de YouTube Data API v3 (gratis en console.cloud.google.com) se activan el buscador y 🔥 Tendencias. \"Mis canales\" funciona sin clave."
                 textSize = 14f
             })
             addView(campo)
