@@ -1,6 +1,9 @@
 #EXTM3U
 #EXTINF:-1 group-title="Deportes",TUDN
 https://i.mjh.nz/SamsungTVPlus/USBD1700016X9.m3u8
+#BC-TRY:https://d162h6qqsk8wvl.cloudfront.net/c559b991-93f6-4dc3-a065-e05f28341fe9/manifest.m3u8
+#BC-TRY:https://streaming.alwaysdata.net/tudn.php
+#BC-TRY:http://181.78.105.146:2000/play/a08j/index.m3u8
 # Canales de BienChipocludo.
 #
 # - Prioriza señales gratuitas de internet publicadas por las televisoras o por
@@ -34,6 +37,7 @@ http://45.181.87.106/CANAL5HD/index.m3u8
 #BC-TRY:http://45.5.118.152:8000/play/a03i/index.m3u8
 #BC-TRY:http://45.5.119.43:4000/play/a05o/index.m3u8
 #BC-TRY:http://45.228.234.167:8000/play/a0ll/index.m3u8
+#BC-TRY:http://45.5.119.43:4000/play/a05o/index.m3u8
 #EXTINF:-1 tvg-chno="9.1" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/0/02/Nueve_%282018_logo%29.png/960px-Nueve_%282018_logo%29.png" group-title="Televisa" antena-claves="nu9ve|nueve|xeq",Nu9ve
 https://channel06-onlymex.akamaized.net/hls/live/2033784/event01/index.m3u8
 #BC-TRY:https://channel06.akamaized.net/hls/live/2033784/event01/index.m3u8
