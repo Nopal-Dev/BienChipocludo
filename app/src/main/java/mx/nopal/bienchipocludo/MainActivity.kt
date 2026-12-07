@@ -55,6 +55,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Dos modos:
@@ -113,6 +119,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var botonSalir: TextView
     private lateinit var titulo: TextView
     private lateinit var subtitulo: TextView
+    private lateinit var climaHora: TextView
     private lateinit var panelInfo: View
     private lateinit var ayudaInfo: TextView
     private lateinit var tema: Tema
@@ -143,9 +150,17 @@ class MainActivity : AppCompatActivity() {
     private var cargaActual: Job? = null
     private var seleccionInicialHecha = false
     private var versionNueva: Actualizador.Version? = null
+    private var zonaHorariaInternet: String = TimeZone.getDefault().id
+    private var ubicacionInternet: String = ""
 
     private val manejador = Handler(Looper.getMainLooper())
     private val ocultarCartel = Runnable { cartel.visibility = View.GONE }
+    private val actualizarReloj = object : Runnable {
+        override fun run() { pintarHoraClima(); manejador.postDelayed(this, 60_000L) }
+    }
+    private val actualizarClima = object : Runnable {
+        override fun run() { consultarClimaPorInternet(); manejador.postDelayed(this, 30 * 60_000L) }
+    }
     private val abrirConfigCanalPorMantenerOk = Runnable {
         val canal = canalMantenido ?: return@Runnable
         mantenerOkAtendido = true
@@ -174,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         botonSalir = findViewById(R.id.botonSalir)
         titulo = findViewById(R.id.titulo)
         subtitulo = findViewById(R.id.subtitulo)
+        climaHora = findViewById(R.id.climaHora)
         panelInfo = findViewById(R.id.panelInfo)
         ayudaInfo = findViewById(R.id.ayudaInfo)
         sinResultados = findViewById(R.id.sinResultados)
@@ -218,6 +234,10 @@ class MainActivity : AppCompatActivity() {
         botonSalir.setOnClickListener { finishAffinity() }
 
         recargar()
+        pintarHoraClima()
+        manejador.post(actualizarReloj)
+        consultarClimaPorInternet()
+        manejador.postDelayed(actualizarClima, 30 * 60_000L)
         buscarActualizacion(silencioso = true)
     }
 
@@ -239,6 +259,97 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         manejador.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+
+    // ================================================================ Clima y hora por ubicación de internet
+
+    /** Ubicación aproximada por IP, sin GPS ni permisos de ubicación. */
+    private fun consultarClimaPorInternet() {
+        lifecycleScope.launch {
+            val resultado = withContext(Dispatchers.IO) {
+                runCatching {
+                    val geo = pedirJson("https://ipwho.is/")
+                    if (!geo.optBoolean("success", false)) error("No se pudo ubicar la red")
+                    val ciudad = geo.optString("city").takeIf { it.isNotBlank() } ?: "Tu zona"
+                    val region = geo.optString("region").takeIf { it.isNotBlank() }.orEmpty()
+                    val lat = geo.optDouble("latitude")
+                    val lon = geo.optDouble("longitude")
+                    val zona = geo.optJSONObject("timezone")?.optString("id")
+                        ?.takeIf { it.isNotBlank() } ?: TimeZone.getDefault().id
+                    val clima = pedirJson(
+                        "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                            "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day&timezone=auto"
+                    ).getJSONObject("current")
+                    val temp = clima.optDouble("temperature_2m").toInt()
+                    val sensacion = clima.optDouble("apparent_temperature").toInt()
+                    val codigo = clima.optInt("weather_code", -1)
+                    val humedad = clima.optInt("relative_humidity_2m", -1)
+                    val dia = clima.optInt("is_day", 1) == 1
+                    val icono = when (codigo) {
+                        0 -> if (dia) "☀️" else "🌙"
+                        1, 2 -> if (dia) "🌤" else "☁️"
+                        3 -> "☁️"
+                        45, 48 -> "🌫"
+                        51, 53, 55, 56, 57 -> "🌦"
+                        61, 63, 65, 66, 67, 80, 81, 82 -> "🌧"
+                        71, 73, 75, 77, 85, 86 -> "❄️"
+                        95, 96, 99 -> "⛈"
+                        else -> "🌡"
+                    }
+                    val lugar = if (region.isNotBlank() && !region.equals(ciudad, true)) "$ciudad, $region" else ciudad
+                    ClimaActual(icono, temp, sensacion, humedad, lugar, zona)
+                }
+            }
+            resultado.onSuccess {
+                zonaHorariaInternet = it.zona
+                climaHora.tag = it
+                pintarHoraClima()
+            }.onFailure {
+                val hora = horaActual()
+                climaHora.text = "🕒 $hora  ·  🌤 Clima no disponible"
+                climaHora.contentDescription = "Hora actual $hora. No se pudo consultar el clima por internet."
+            }
+        }
+    }
+
+    private data class ClimaActual(
+        val icono: String, val temperatura: Int, val sensacion: Int,
+        val humedad: Int, val lugar: String, val zona: String
+    )
+
+    private fun pedirJson(direccion: String): JSONObject {
+        val conexion = (URL(direccion).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            setRequestProperty("User-Agent", "BienChipocludo/1.0 (Android TV)")
+        }
+        return try {
+            if (conexion.responseCode !in 200..299) error("HTTP ${conexion.responseCode}")
+            JSONObject(conexion.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            conexion.disconnect()
+        }
+    }
+
+    private fun horaActual(): String =
+        SimpleDateFormat("HH:mm", Locale("es", "MX")).apply {
+            timeZone = TimeZone.getTimeZone(zonaHorariaInternet)
+        }.format(Date())
+
+    private fun pintarHoraClima() {
+        val hora = horaActual()
+        val clima = climaHora.tag as? ClimaActual
+        climaHora.text = if (clima == null) {
+            "🕒 $hora  ·  🌤 Consultando clima…"
+        } else {
+            val humedad = if (clima.humedad >= 0) "  ·  💧${clima.humedad}%" else ""
+            "🕒 $hora  ·  ${clima.icono} ${clima.temperatura}°  ·  ${clima.lugar}$humedad"
+        }
+        climaHora.contentDescription = clima?.let {
+            "Hora $hora. ${it.lugar}: ${it.temperatura} grados, sensación ${it.sensacion} grados, humedad ${it.humedad} por ciento."
+        } ?: "Hora actual $hora. Consultando clima."
     }
 
     // ================================================================ Reproductor
