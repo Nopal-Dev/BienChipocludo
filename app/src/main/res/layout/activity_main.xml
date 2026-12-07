@@ -111,6 +111,21 @@
                 android:text="⚙"
                 android:textColor="@color/texto_pildora"
                 android:textSize="20sp" />
+
+            <TextView
+                android:id="@+id/botonSalir"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/pildora"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="⏻ Salir"
+                android:textColor="@color/texto_pildora"
+                android:textSize="16sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Info del canal en la vista previa -->
