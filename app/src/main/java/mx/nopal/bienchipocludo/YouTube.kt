@@ -15,16 +15,120 @@ data class Video(
     val miniatura: String,
     val duracion: String = "",
     val enVivo: Boolean = false,
+    val canalId: String = "",
+    /** Fecha de publicación (ISO 8601), solo para ordenar "Mis canales". */
+    val publicado: String = "",
 ) {
     fun aJson(): JSONObject = JSONObject()
         .put("id", id).put("titulo", titulo).put("canal", canal)
         .put("mini", miniatura).put("dur", duracion).put("vivo", enVivo)
+        .put("canalId", canalId)
 
     companion object {
         fun deJson(o: JSONObject) = Video(
             o.getString("id"), o.optString("titulo"), o.optString("canal"),
             o.optString("mini"), o.optString("dur"), o.optBoolean("vivo"),
+            o.optString("canalId"),
         )
+    }
+}
+
+/** Un canal de YouTube que sigues. [id] puede venir vacío si solo se conoce el @usuario. */
+data class CanalYt(val id: String, val nombre: String, val usuario: String = "") {
+    fun aJson(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("usuario", usuario)
+
+    companion object {
+        fun deJson(o: JSONObject) = CanalYt(o.optString("id"), o.optString("nombre"), o.optString("usuario"))
+
+        /** Canales mexicanos que vienen de fábrica en "Mis canales". */
+        val DE_FABRICA = listOf(
+            CanalYt("UCFxHplbcoJK9m70c4VyTIxg", "MILENIO", "milenio"),
+            CanalYt("", "N+", "nmas"),
+            CanalYt("UCUP6qv-_EIL0hwTsJaKYnvw", "Azteca Noticias", "aztecanoticias"),
+            CanalYt("", "Imagen Noticias", "imagennoticias"),
+            CanalYt("", "Uno TV", "unotv"),
+            CanalYt("UCo1nfa1JKNqtcUyLjLwTiIw", "Multimedios"),
+            CanalYt("UCTIyEyDNHPrwVFPhpi5dm0A", "TUDN México", "tudnmexico"),
+            CanalYt("UC3D3rXIt1zy-TC_wJ3V8Z_w", "Selección Nacional de México"),
+            CanalYt("UCq49Dchmdahq2tS9TJCv7XQ", "TV Azteca Novelas y Series", "aztecanovelas"),
+            CanalYt("", "Luisito Comunica", "luisitocomunica"),
+            CanalYt("UCQZfFRohQ7UX-0CdXl-6pwQ", "Kimberly Loaiza"),
+        )
+    }
+}
+
+/**
+ * Lo que se puede hacer SIN clave de API: los feeds públicos (RSS) que YouTube da para
+ * cada canal, con sus ~15 videos más recientes. Llamar desde un hilo de fondo.
+ */
+object FeedsYouTube {
+
+    private val ID_CANAL = Regex("""UC[\w-]{22}""")
+    private const val NAVEGADOR =
+        "Mozilla/5.0 (Linux; Android 9; AFTMM) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+    /** Últimos videos (sin Shorts) de un canal. */
+    fun videosDeCanal(canalId: String): List<Video> {
+        val xml = descargar("https://www.youtube.com/feeds/videos.xml?channel_id=$canalId")
+        return xml.split("<entry>").drop(1).mapNotNull { e ->
+            val id = etiqueta(e, "yt:videoId") ?: return@mapNotNull null
+            val enlace = Regex("""<link rel="alternate" href="([^"]+)"""").find(e)?.groupValues?.get(1).orEmpty()
+            if ("/shorts/" in enlace) return@mapNotNull null   // los Shorts son verticales: se ven feo en la tele
+            Video(
+                id = id,
+                titulo = etiqueta(e, "title").orEmpty(),
+                canal = etiqueta(e, "name").orEmpty(),
+                miniatura = "https://i.ytimg.com/vi/$id/mqdefault.jpg",
+                canalId = etiqueta(e, "yt:channelId") ?: canalId,
+                publicado = etiqueta(e, "published").orEmpty(),
+            )
+        }
+    }
+
+    /**
+     * Convierte lo que escribiste ("@luisitocomunica", un link del canal o un ID "UC…")
+     * en un canal con su ID. Para los @usuario lee la página pública del canal.
+     */
+    fun resolver(texto: String): CanalYt {
+        val t = texto.trim()
+        ID_CANAL.find(t)?.let { m ->
+            val id = m.value
+            val nombre = try {
+                etiqueta(descargar("https://www.youtube.com/feeds/videos.xml?channel_id=$id").substringBefore("<entry>"), "title")
+            } catch (_: Exception) { null }
+            return CanalYt(id, nombre ?: id)
+        }
+        val usuario = t.substringAfter("youtube.com/", t).removePrefix("@").substringBefore('/').substringBefore('?').trim()
+        require(usuario.isNotBlank()) { "Escribe el @usuario del canal" }
+        val html = descargar("https://www.youtube.com/@$usuario")
+        val id = Regex("""<link rel="canonical" href="https://www\.youtube\.com/channel/(UC[\w-]{22})"""").find(html)?.groupValues?.get(1)
+            ?: Regex("""\"externalId\":\"(UC[\w-]{22})\"""").find(html)?.groupValues?.get(1)
+            ?: throw IOException("No encontré el canal @$usuario")
+        val nombre = Regex("""<meta property="og:title" content="([^"]+)"""").find(html)?.groupValues?.get(1)
+        return CanalYt(id, nombre?.let(::desescapar) ?: "@$usuario", usuario)
+    }
+
+    private fun etiqueta(xml: String, nombre: String): String? =
+        Regex("<$nombre>(.*?)</$nombre>", RegexOption.DOT_MATCHES_ALL).find(xml)?.groupValues?.get(1)?.let(::desescapar)
+
+    private fun desescapar(s: String) = s
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+        .replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
+
+    private fun descargar(direccion: String): String {
+        val con = URL(direccion).openConnection() as HttpURLConnection
+        con.connectTimeout = 8000
+        con.readTimeout = 8000
+        con.instanceFollowRedirects = true
+        con.setRequestProperty("User-Agent", NAVEGADOR)
+        con.setRequestProperty("Accept-Language", "es-MX,es;q=0.9")
+        try {
+            val codigo = con.responseCode
+            if (codigo !in 200..299) throw IOException("YouTube respondió HTTP $codigo")
+            return con.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            con.disconnect()
+        }
     }
 }
 
@@ -97,6 +201,7 @@ class YouTubeApi(private val clave: String) {
             miniatura = mini,
             duracion = duracionLegible(it.optJSONObject("contentDetails")?.optString("duration").orEmpty()),
             enVivo = sn.optString("liveBroadcastContent") == "live",
+            canalId = sn.optString("channelId"),
         )
     }
 

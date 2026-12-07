@@ -1156,8 +1156,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                texto.text = "Preparando instalación… ✨"
+                val conSesion = withContext(Dispatchers.IO) {
+                    runCatching { Actualizador.instalarConSesion(this@MainActivity, destino) }.isSuccess
+                }
                 progreso.dismiss()
-                Actualizador.instalar(this@MainActivity, destino)
+                if (!conSesion) Actualizador.instalar(this@MainActivity, destino)
             } catch (e: Exception) {
                 progreso.dismiss()
                 Toast.makeText(this@MainActivity, "No se pudo descargar: ${e.message}", Toast.LENGTH_LONG).show()

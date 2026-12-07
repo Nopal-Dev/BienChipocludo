@@ -1,7 +1,9 @@
 package mx.nopal.bienchipocludo
 
 import android.content.Context
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
@@ -77,6 +79,38 @@ object Actualizador {
     fun puedeInstalar(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ctx.packageManager.canRequestPackageInstalls()
 
+    /**
+     * Instala con el instalador por sesión de Android (llamar en hilo de fondo).
+     * Es más confiable en Fire TV que abrir el APK con ACTION_VIEW, que a veces no
+     * mostraba la ventana de instalación hasta el segundo intento.
+     * La confirmación la abre [ReceptorInstalacion].
+     */
+    fun instalarConSesion(ctx: Context, apk: File) {
+        val instalador = ctx.packageManager.packageInstaller
+        val parametros = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        parametros.setAppPackageName(ctx.packageName)
+        val id = instalador.createSession(parametros)
+        try {
+            instalador.openSession(id).use { sesion ->
+                apk.inputStream().use { entrada ->
+                    sesion.openWrite("BienChipocludo.apk", 0, apk.length()).use { salida ->
+                        entrada.copyTo(salida, 64 * 1024)
+                        sesion.fsync(salida)
+                    }
+                }
+                val aviso = Intent(ctx, ReceptorInstalacion::class.java)
+                val banderas = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val pendiente = PendingIntent.getBroadcast(ctx, id, aviso, banderas)
+                sesion.commit(pendiente.intentSender)
+            }
+        } catch (e: Exception) {
+            try { instalador.abandonSession(id) } catch (_: Exception) { }
+            throw e
+        }
+    }
+
+    /** Método anterior (abrir el APK); se usa solo si el instalador por sesión falla. */
     fun instalar(ctx: Context, apk: File) {
         val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             FileProvider.getUriForFile(ctx, ctx.packageName + ".archivos", apk)
