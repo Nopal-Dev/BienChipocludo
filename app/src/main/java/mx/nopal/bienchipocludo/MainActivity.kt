@@ -894,12 +894,6 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(18), px(10), px(18), px(14))
         }
-        contenido.addView(TextView(this).apply {
-            text = "Administra las señales de ${c.nombre}. Puedes probarlas por separado; si una falla, el reproductor intentará la siguiente activa."
-            textSize = 14f
-            setTextColor(tema.textoFuerte)
-            setPadding(0, 0, 0, px(12))
-        })
         lateinit var dialogo: AlertDialog
         fun fondoControl(enfocado: Boolean) = android.graphics.drawable.GradientDrawable().apply {
             setColor(if (enfocado) tema.acento else tema.panel)
@@ -927,6 +921,21 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnClickListener { ejecutar() }
             }
+        val barraSuperior = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        barraSuperior.addView(TextView(this).apply {
+            text = "Administra las señales de ${c.nombre}. Puedes probarlas por separado; si una falla, el reproductor intentará la siguiente activa."
+            textSize = 14f
+            setTextColor(tema.textoFuerte)
+            setPadding(0, 0, px(12), px(12))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        barraSuperior.addView(accion("✕  Cerrar") {
+            dialogo.dismiss()
+        }, LinearLayout.LayoutParams(px(112), LinearLayout.LayoutParams.WRAP_CONTENT))
+        contenido.addView(barraSuperior)
         val accionesFavoritos = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
