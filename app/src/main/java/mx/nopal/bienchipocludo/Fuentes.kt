@@ -32,6 +32,12 @@ fun normalizar(texto: String): String =
         .lowercase()
         .trim()
 
+/** Une nombres equivalentes de distintas listas (p. ej. "Canal 5" y "Canal 5 (Mexico)"). */
+private fun claveNombreCanal(nombre: String): String =
+    normalizar(nombre)
+        .removeSuffix(" (internet)")
+        .removeSuffix(" (mexico)")
+
 /** Todo lo que tiene que ver con conseguir la lista de canales. Llamar desde un hilo de fondo. */
 object Fuentes {
 
@@ -124,9 +130,9 @@ object Fuentes {
     fun combinar(antena: List<Canal>, internet: List<Canal>): List<Canal> {
         // Nombres y claves normalizados una sola vez: con cientos de canales, normalizar
         // dentro de los ciclos hacía que la Fire TV se trabara al cargar.
-        val nombreAntena = antena.map { normalizar(it.nombre) }
+        val nombreAntena = antena.map { claveNombreCanal(it.nombre) }
         // Quita el sufijo que identifica las variantes online del mismo canal.
-        val nombreInternet = internet.map { normalizar(it.nombre).removeSuffix(" (internet)") }
+        val nombreInternet = internet.map { claveNombreCanal(it.nombre) }
         val clavesInternet = internet.map { c -> c.claves.filter { it.isNotBlank() }.map { normalizar(it) } }
 
         fun coincide(a: Int, t: Int): Boolean {
