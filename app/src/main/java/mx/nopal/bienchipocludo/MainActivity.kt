@@ -491,8 +491,14 @@ class MainActivity : AppCompatActivity() {
     /** Orden manual y persistente de favoritos. */
     private fun ordenFavoritos(): MutableList<String> {
         val activos = favoritos()
-        val orden = prefs.getString(K_ORDEN_FAVORITOS, "").orEmpty()
-            .split('\n').filter { it.isNotBlank() && it in activos }.toMutableList()
+        val guardado = prefs.getString(K_ORDEN_FAVORITOS, "").orEmpty()
+            .split('\n').filter { it.isNotBlank() && it in activos }
+        val orden = guardado.toMutableList()
+        // Al migrar favoritos de versiones anteriores, conserva su orden actual en catálogo.
+        canalesSinOrden.forEach { canal ->
+            val clave = claveFavorito(canal)
+            if (clave in activos && clave !in orden) orden.add(clave)
+        }
         activos.forEach { if (it !in orden) orden.add(it) }
         return orden
     }
