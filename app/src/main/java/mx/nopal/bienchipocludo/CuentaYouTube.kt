@@ -1,6 +1,7 @@
 package mx.nopal.bienchipocludo
 
 import android.content.SharedPreferences
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -9,8 +10,8 @@ import java.net.URLEncoder
 
 /**
  * Inicio de sesión con Google al estilo tele (OAuth 2.0 para dispositivos de entrada
- * limitada): la app muestra un código, lo escribes en google.com/device desde tu celular
- * y la app recibe permiso de solo lectura a tu cuenta de YouTube.
+ * limitada), con varias cuentas: la app muestra un código, lo escribes en
+ * google.com/device desde tu celular y la app recibe permiso de solo lectura.
  *
  * Necesita un "ID de cliente de OAuth" del tipo "TV y dispositivos de entrada limitada"
  * (secretos YOUTUBE_OAUTH_CLIENT_ID y YOUTUBE_OAUTH_CLIENT_SECRET al compilar).
@@ -18,32 +19,105 @@ import java.net.URLEncoder
  */
 class CuentaYouTube(private val prefs: SharedPreferences) {
 
+    /** Una cuenta guardada en la tele. */
+    data class Cuenta(
+        val id: String,
+        val nombre: String,
+        val avatar: String,
+        val refresh: String,
+        val acceso: String = "",
+        val expira: Long = 0,
+    ) {
+        fun aJson(): JSONObject = JSONObject()
+            .put("id", id).put("nombre", nombre).put("avatar", avatar)
+            .put("refresh", refresh).put("acceso", acceso).put("expira", expira)
+
+        companion object {
+            fun deJson(o: JSONObject) = Cuenta(
+                o.optString("id"), o.optString("nombre"), o.optString("avatar"),
+                o.optString("refresh"), o.optString("acceso"), o.optLong("expira"),
+            )
+        }
+    }
+
     /** Lo que hay que mostrar en pantalla mientras esperas que autorices desde el celular. */
     class Codigo(val codigoDispositivo: String, val codigoUsuario: String, val url: String, val intervaloSeg: Int, val expiraSeg: Int)
+
+    /** Tokens recién obtenidos; todavía no se sabe de qué cuenta son. */
+    class Tokens(val acceso: String, val refresh: String, val expira: Long)
 
     sealed class Resultado {
         object Pendiente : Resultado()
         object MasLento : Resultado()
-        object Listo : Resultado()
+        class Listo(val tokens: Tokens) : Resultado()
         class Error(val mensaje: String) : Resultado()
     }
 
     companion object {
-        private const val K_REFRESH = "yt_refresh_token"
-        private const val K_ACCESO = "yt_access_token"
-        private const val K_EXPIRA = "yt_access_expira"
-        private const val K_NOMBRE = "yt_cuenta_nombre"
+        private const val K_CUENTAS = "yt_cuentas"
+        private const val K_ACTIVA = "yt_cuenta_activa"
+        // Versión anterior (una sola cuenta): se migra sola.
+        private const val K_REFRESH_VIEJO = "yt_refresh_token"
+        private const val K_NOMBRE_VIEJO = "yt_cuenta_nombre"
         private const val ALCANCE = "https://www.googleapis.com/auth/youtube.readonly"
 
         val configurada: Boolean
             get() = BuildConfig.YOUTUBE_OAUTH_CLIENT_ID.isNotBlank() && BuildConfig.YOUTUBE_OAUTH_CLIENT_SECRET.isNotBlank()
     }
 
-    val conectada: Boolean get() = !prefs.getString(K_REFRESH, null).isNullOrBlank()
+    init {
+        migrarCuentaVieja()
+    }
 
-    var nombre: String
-        get() = prefs.getString(K_NOMBRE, "").orEmpty()
-        set(valor) { prefs.edit().putString(K_NOMBRE, valor).apply() }
+    // ---------------------------------------------------------------- Cuentas guardadas
+
+    fun cuentas(): List<Cuenta> = try {
+        val arr = JSONArray(prefs.getString(K_CUENTAS, "[]"))
+        (0 until arr.length()).map { Cuenta.deJson(arr.getJSONObject(it)) }.filter { it.refresh.isNotBlank() }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun guardar(lista: List<Cuenta>) {
+        val arr = JSONArray()
+        lista.forEach { arr.put(it.aJson()) }
+        prefs.edit().putString(K_CUENTAS, arr.toString()).apply()
+    }
+
+    val activa: Cuenta?
+        get() {
+            val todas = cuentas()
+            val id = prefs.getString(K_ACTIVA, null)
+            return todas.firstOrNull { it.id == id } ?: todas.firstOrNull()
+        }
+
+    val conectada: Boolean get() = activa != null
+
+    val nombre: String get() = activa?.nombre.orEmpty()
+
+    fun cambiarA(id: String) {
+        prefs.edit().putString(K_ACTIVA, id).apply()
+    }
+
+    /** Guarda (o actualiza) la cuenta recién autorizada y la deja como activa. */
+    fun agregar(id: String, nombre: String, avatar: String, tokens: Tokens) {
+        val cuenta = Cuenta(id, nombre, avatar, tokens.refresh, tokens.acceso, tokens.expira)
+        guardar(listOf(cuenta) + cuentas().filter { it.id != id })
+        cambiarA(id)
+    }
+
+    private fun migrarCuentaVieja() {
+        val refresh = prefs.getString(K_REFRESH_VIEJO, null) ?: return
+        if (cuentas().none { it.refresh == refresh }) {
+            val nombre = prefs.getString(K_NOMBRE_VIEJO, "").orEmpty().ifBlank { "Mi cuenta" }
+            guardar(cuentas() + Cuenta("cuenta-vieja", nombre, "", refresh))
+            if (prefs.getString(K_ACTIVA, null) == null) cambiarA("cuenta-vieja")
+        }
+        prefs.edit().remove(K_REFRESH_VIEJO).remove(K_NOMBRE_VIEJO)
+            .remove("yt_access_token").remove("yt_access_expira").apply()
+    }
+
+    // ---------------------------------------------------------------- Autorización (código en el celular)
 
     fun pedirCodigo(): Codigo {
         val o = post(
@@ -71,61 +145,69 @@ class CuentaYouTube(private val prefs: SharedPreferences) {
                     "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
                 ),
             )
-            guardarTokens(o)
-            Resultado.Listo
+            Resultado.Listo(
+                Tokens(
+                    o.getString("access_token"),
+                    o.optString("refresh_token"),
+                    System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000,
+                )
+            )
         } catch (e: ErrorOAuth) {
             when (e.codigo) {
                 "authorization_pending" -> Resultado.Pendiente
                 "slow_down" -> Resultado.MasLento
-                "access_denied" -> Resultado.Error("No diste permiso en el celular.")
+                "access_denied" -> Resultado.Error("No diste permiso en el celular. Si sale \"acceso bloqueado\", agrega ese Gmail como usuario de prueba en Google Cloud.")
                 "expired_token" -> Resultado.Error("El código ya caducó. Intenta otra vez.")
                 else -> Resultado.Error(e.message ?: e.codigo)
             }
         }
     }
 
-    /** Token vigente (lo renueva si ya caducó). Null si no hay sesión. */
+    /** Token vigente de la cuenta activa (lo renueva si ya caducó). Null si no hay sesión. */
     fun tokenVigente(): String? {
-        val refresh = prefs.getString(K_REFRESH, null) ?: return null
-        val acceso = prefs.getString(K_ACCESO, null)
-        if (!acceso.isNullOrBlank() && System.currentTimeMillis() < prefs.getLong(K_EXPIRA, 0) - 60_000) return acceso
+        val c = activa ?: return null
+        if (c.acceso.isNotBlank() && System.currentTimeMillis() < c.expira - 60_000) return c.acceso
         return try {
             val o = post(
                 "https://oauth2.googleapis.com/token",
                 mapOf(
                     "client_id" to BuildConfig.YOUTUBE_OAUTH_CLIENT_ID,
                     "client_secret" to BuildConfig.YOUTUBE_OAUTH_CLIENT_SECRET,
-                    "refresh_token" to refresh,
+                    "refresh_token" to c.refresh,
                     "grant_type" to "refresh_token",
                 ),
             )
-            guardarTokens(o)
-            o.getString("access_token")
+            val nueva = c.copy(
+                acceso = o.getString("access_token"),
+                expira = System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000,
+                refresh = o.optString("refresh_token").ifBlank { c.refresh },
+            )
+            guardar(cuentas().map { if (it.id == c.id) nueva else it })
+            nueva.acceso
         } catch (e: ErrorOAuth) {
-            if (e.codigo == "invalid_grant") cerrarSesionLocal()   // quitaron el permiso o caducó
-            throw IOException("Tu sesión de YouTube caducó. Vuelve a iniciar sesión en 👤.")
+            if (e.codigo == "invalid_grant") quitar(c.id)   // caducó (modo prueba: 7 días) o quitaron el permiso
+            throw IOException("La sesión de ${c.nombre} caducó. Vuelve a agregar la cuenta en 👤.")
         }
     }
 
-    fun cerrarSesion() {
-        val token = prefs.getString(K_REFRESH, null)
-        cerrarSesionLocal()
-        if (token != null) try {
-            post("https://oauth2.googleapis.com/revoke", mapOf("token" to token))
-        } catch (_: Exception) { }
+    /** Cierra la sesión de una cuenta (y le avisa a Google). */
+    fun cerrarSesion(id: String) {
+        val c = cuentas().firstOrNull { it.id == id } ?: return
+        quitar(id)
+        try { post("https://oauth2.googleapis.com/revoke", mapOf("token" to c.refresh)) } catch (_: Exception) { }
     }
 
-    private fun cerrarSesionLocal() {
-        prefs.edit().remove(K_REFRESH).remove(K_ACCESO).remove(K_EXPIRA).remove(K_NOMBRE).apply()
+    private fun quitar(id: String) {
+        val resto = cuentas().filter { it.id != id }
+        guardar(resto)
+        if (prefs.getString(K_ACTIVA, null) == id) {
+            val e = prefs.edit()
+            resto.firstOrNull()?.let { e.putString(K_ACTIVA, it.id) } ?: e.remove(K_ACTIVA)
+            e.apply()
+        }
     }
 
-    private fun guardarTokens(o: JSONObject) {
-        val e = prefs.edit()
-            .putString(K_ACCESO, o.getString("access_token"))
-            .putLong(K_EXPIRA, System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000)
-        o.optString("refresh_token").takeIf { it.isNotBlank() }?.let { e.putString(K_REFRESH, it) }
-        e.apply()
-    }
+    // ---------------------------------------------------------------- Red
 
     private class ErrorOAuth(val codigo: String, mensaje: String) : IOException(mensaje)
 
@@ -145,8 +227,7 @@ class CuentaYouTube(private val prefs: SharedPreferences) {
             val json = try { JSONObject(texto.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
             if (codigo !in 200..299) {
                 val err = json.optString("error", "http_$codigo")
-                val desc = json.optString("error_description")
-                throw ErrorOAuth(err, mensajeAmigable(err, desc))
+                throw ErrorOAuth(err, mensajeAmigable(err, json.optString("error_description")))
             }
             return json
         } finally {

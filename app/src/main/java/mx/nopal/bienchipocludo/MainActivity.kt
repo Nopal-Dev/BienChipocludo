@@ -709,14 +709,23 @@ class MainActivity : AppCompatActivity() {
             if (agregado && clave !in this) add(clave)
             if (!agregado) remove(clave)
         }
+        // Recordar dónde estabas para no brincar al principio de la lista.
+        val posAntes = adaptador.canales.indexOf(c)
+        val scrollAntes = rejilla.layoutManager?.onSaveInstanceState()
         prefs.edit().putStringSet(K_FAVORITOS, f).apply()
         guardarOrdenFavoritos(orden)
         adaptador.favoritos = f
         canales = ordenarFavoritos(canalesSinOrden)
         filtrar(buscador.text.toString(), reiniciar = false)
-        if (modo == Modo.INICIO) {
-            val pos = adaptador.canales.indexOf(c)
-            if (pos >= 0) enfocarTarjeta(pos)
+        if (modo == Modo.INICIO && posAntes >= 0) {
+            // El canal se fue arriba (favoritos primero), pero el foco y el scroll se quedan donde estabas.
+            rejilla.layoutManager?.onRestoreInstanceState(scrollAntes)
+            val p = posAntes.coerceAtMost(adaptador.canales.size - 1)
+            adaptador.mostrarHasta(p)
+            rejilla.post {
+                rejilla.layoutManager?.onRestoreInstanceState(scrollAntes)
+                rejilla.post { rejilla.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus() }
+            }
         }
         Toast.makeText(
             this,
