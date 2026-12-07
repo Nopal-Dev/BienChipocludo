@@ -45,7 +45,7 @@ Cada vez que hagas `git push`, se genera una versión nueva que se instala encim
 
 **En pantalla completa:**
 
-- Mantén presionado **OK / ENTER 1.4 segundos** para abrir la configuración del canal actual (en el catálogo, la del canal enfocado).
+- Mantén presionado **OK / ENTER 0.8 segundos** para abrir la configuración del canal actual (en el catálogo, la del canal enfocado).
 - Ahí puedes probar cada señal por separado, activarla/desactivarla y elegir la señal predeterminada.
 - Una pulsación normal de OK conserva su función habitual.
 
@@ -81,12 +81,14 @@ Canal 22 e Ingenio TV solo se ven desde México.
 ## 5. Canales de México de repos públicos
 
 Además de `canales.m3u` (que no se toca), la app carga `app/src/main/assets/canales_mexico.m3u`,
-con todos los canales mexicanos de [iptv-org/iptv](https://github.com/iptv-org/iptv) y
-[Free-TV/IPTV](https://github.com/Free-TV/IPTV), agrupados por tipo (Noticias, Regionales, Pluto TV…).
+con canales mexicanos de [iptv-org/iptv](https://github.com/iptv-org/iptv), las dos listas de
+[Free-TV/IPTV](https://github.com/Free-TV/IPTV) y una selección limitada de señales Multimedios
+de [PABLOPOM/m3u](https://github.com/PABLOPOM/m3u), agrupados por tipo (Noticias, Regionales, Pluto TV…).
 
 - La acción **Actualizar canales de México** lo regenera cada lunes; también puedes correrla a mano en *Actions → Run workflow*.
 - La app baja la versión más nueva directo de GitHub, así que no hace falta reinstalar. Si no hay internet, usa la que viene en el APK.
 - No se repiten los canales que ya están en `canales.m3u`, y no se agregan canales de TV de paga.
+- De PABLOPOM solo se aceptan cinco señales MDStream identificadas como Multimedios (CDMX, Monterrey, Laguna, Guadalajara y Puebla); se ignoran las demás entradas porque esa lista también mezcla señales de paga y retransmisiones no verificadas.
 - El grupo **Comunitarios** es tele abierta que solo existe como retransmisión de terceros; puede fallar sin aviso.
 - Para regenerarlo en tu compu: `python herramientas/generar_canales_mexico.py --iptv … --db … --freetv …` (ver instrucciones dentro del script).
 
