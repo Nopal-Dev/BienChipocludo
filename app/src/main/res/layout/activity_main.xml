@@ -171,7 +171,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="OK = verlo en grande · ▲▼ en grande = cambiar canal"
+                android:text="OK = verlo en grande · mantén OK = ajustes y ⭐ · ⏯ = favorito"
                 android:textColor="@color/uva_suave"
                 android:textSize="12sp" />
         </LinearLayout>

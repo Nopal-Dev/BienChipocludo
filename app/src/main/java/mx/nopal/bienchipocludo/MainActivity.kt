@@ -48,6 +48,9 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -79,6 +82,13 @@ class MainActivity : AppCompatActivity() {
         private const val LISTA_MEXICO_GITHUB =
             "https://raw.githubusercontent.com/Nopal-Dev/BienChipocludo/main/app/src/main/assets/canales_mexico.m3u"
         private const val NUMERO_INICIAL_INTERNET = 101
+        // Cada lista numera en su propio bloque, para que los números no cambien
+        // según cuál termine de cargar primero.
+        private const val NUMERO_INICIAL_MEXICO = 1001
+        private const val NUMERO_INICIAL_OFICIALES = 3001
+        private const val NUMERO_INICIAL_EXTRA = 5001
+        private const val K_FAVORITOS = "favoritos"
+        private const val MS_MANTENER_OK = 1400L
         private const val PAQUETE_VIX = "com.univision.prendetv"
         private const val VOLUMEN_PREVIA = 0.6f
     }
@@ -110,7 +120,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
 
     private var reproductor: ExoPlayer? = null
-    private var canales: List<Canal> = emptyList()
+    private var canales: List<Canal> = emptyList()          // favoritos primero
+    private var canalesSinOrden: List<Canal> = emptyList()  // como vienen de las listas
     private var actual: Canal? = null          // lo que se está reproduciendo
     private var modo = Modo.INICIO
     private var reintentos = 0
@@ -118,12 +129,15 @@ class MainActivity : AppCompatActivity() {
     private var urlFuenteActual: String? = null
     private var urlEnPrueba: String? = null
     private var mantenerOkAtendido = false
+    private var canalMantenido: Canal? = null   // canal cuyo panel abre el OK sostenido
+    private var cargaActual: Job? = null
+    private var seleccionInicialHecha = false
     private var versionNueva: Actualizador.Version? = null
 
     private val manejador = Handler(Looper.getMainLooper())
     private val ocultarCartel = Runnable { cartel.visibility = View.GONE }
     private val abrirConfigCanalPorMantenerOk = Runnable {
-        val canal = actual ?: return@Runnable
+        val canal = canalMantenido ?: return@Runnable
         mantenerOkAtendido = true
         configurarSenalesCanal(canal)
     }
@@ -166,6 +180,7 @@ class MainActivity : AppCompatActivity() {
         marcoVideo.clipToOutline = true
 
         adaptador = AdaptadorCanales(alEnfocar = ::alEnfocar, alElegir = ::alElegir)
+        adaptador.favoritos = favoritos()
         rejilla.layoutManager = GridLayoutManager(this, 3)
         rejilla.adapter = adaptador
         rejilla.itemAnimator = null
@@ -174,7 +189,7 @@ class MainActivity : AppCompatActivity() {
         buscador.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-            override fun afterTextChanged(s: Editable?) = filtrar(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) = filtrar(s?.toString().orEmpty(), reiniciar = true)
         })
         buscador.setOnEditorActionListener { _, accion, _ ->
             if (accion == EditorInfo.IME_ACTION_SEARCH || accion == EditorInfo.IME_ACTION_DONE) {
@@ -351,19 +366,21 @@ class MainActivity : AppCompatActivity() {
 
     // ================================================================ Canales
 
+    /**
+     * Carga en dos pasos para que nunca se trabe:
+     * 1) lo que viene dentro del APK aparece al instante;
+     * 2) antena y listas de internet se bajan en paralelo y se agregan cuando llegan.
+     */
     private fun recargar() {
         mostrarAviso("Buscando canales… 🔍")
-        lifecycleScope.launch {
-            val (nuevos, avisos) = cargarTodo()
-            canales = nuevos
-            filtrar(buscador.text.toString())
+        cargaActual?.cancel()
+        seleccionInicialHecha = false
+        cargaActual = lifecycleScope.launch {
+            val incluidos = withContext(Dispatchers.Default) { cargarIncluidos() }
+            publicar(incluidos, primeraVez = true)
 
-            val ultimo = prefs.getString(K_ULTIMO, null)
-            val elegido = canales.firstOrNull { it.url == ultimo }
-                ?: canales.firstOrNull { !it.soloAntena }
-            val pos = adaptador.canales.indexOf(elegido).coerceAtLeast(0)
-            if (modo == Modo.INICIO) enfocarTarjeta(pos)
-            if (elegido != null) ponerEnVideo(elegido) else mostrarAviso("No encontré canales 🥺")
+            val (completos, avisos) = cargarTodo()
+            publicar(completos, primeraVez = false)
 
             if (avisos.isNotEmpty()) {
                 Toast.makeText(this@MainActivity, avisos.joinToString("\n"), Toast.LENGTH_LONG).show()
@@ -371,69 +388,134 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Junta canales de antena + lista incluida + lista extra del usuario. */
+    /** Pone una lista nueva en pantalla sin mover lo que estás viendo. */
+    private fun publicar(nuevos: List<Canal>, primeraVez: Boolean) {
+        canalesSinOrden = nuevos
+        canales = ordenarFavoritos(nuevos)
+        // El canal que se reproduce ahora puede venir como objeto nuevo (con más respaldos).
+        actual = actual?.let { a -> canales.firstOrNull { it.nombre == a.nombre && it.url == a.url } ?: a }
+        filtrar(buscador.text.toString(), reiniciar = primeraVez)
+
+        if (seleccionInicialHecha) return
+        val ultimo = prefs.getString(K_ULTIMO, null)
+        val elegido = canales.firstOrNull { it.url == ultimo }
+            ?: canales.firstOrNull { !it.soloAntena }
+        val pos = adaptador.canales.indexOf(elegido).coerceAtLeast(0)
+        if (modo == Modo.INICIO) enfocarTarjeta(pos)
+        if (elegido != null) {
+            seleccionInicialHecha = true
+            ponerEnVideo(elegido)
+        } else if (!primeraVez) mostrarAviso("No encontré canales 🥺")
+    }
+
+    private fun leerAsset(nombre: String) = assets.open(nombre).bufferedReader().use { it.readText() }
+
+    /** Solo lo que viene dentro del APK (sin red): tarda milisegundos. */
+    private fun cargarIncluidos(): List<Canal> {
+        val internet = mutableListOf<Canal>()
+        try { internet += Fuentes.leerM3u(leerAsset("canales.m3u"), NUMERO_INICIAL_INTERNET) } catch (_: Exception) { }
+        try { internet += Fuentes.leerM3u(leerAsset("canales_mexico.m3u"), NUMERO_INICIAL_MEXICO) } catch (_: Exception) { }
+        return Fuentes.combinar(emptyList(), internet)
+    }
+
+    /** Antena + todas las listas; cada fuente se pide en paralelo y si una falla las demás siguen. */
     private suspend fun cargarTodo(): Pair<List<Canal>, List<String>> = withContext(Dispatchers.IO) {
-        val avisos = mutableListOf<String>()
+        val avisos = java.util.Collections.synchronizedList(mutableListOf<String>())
         val ipManual = prefs.getString(K_IP, "").orEmpty().trim()
         val transcode = prefs.getString(K_TRANSCODE, "").orEmpty().trim()
         val urlLista = prefs.getString(K_LISTA, "").orEmpty().trim()
 
-        // Antena
-        val antena = mutableListOf<Canal>()
-        val lineups = if (ipManual.isNotEmpty()) {
-            listOf(Fuentes.lineupDesdeIp(ipManual))
-        } else {
-            // Sin sintonizador simplemente no hay canales de antena.
-            try { Fuentes.buscarHdhomerun() } catch (e: Exception) { emptyList() }
-        }
-        for (l in lineups) {
-            try {
-                antena += Fuentes.canalesHdhomerun(l, transcode)
-            } catch (e: Exception) {
-                avisos += "HDHomeRun no responde (${e.message})"
+        coroutineScope {
+            val antenaJob = async {
+                val antena = mutableListOf<Canal>()
+                val lineups = if (ipManual.isNotEmpty()) {
+                    listOf(Fuentes.lineupDesdeIp(ipManual))
+                } else {
+                    // Sin sintonizador simplemente no hay canales de antena.
+                    try { Fuentes.buscarHdhomerun() } catch (e: Exception) { emptyList() }
+                }
+                for (l in lineups) {
+                    try {
+                        antena += Fuentes.canalesHdhomerun(l, transcode)
+                    } catch (e: Exception) {
+                        avisos += "HDHomeRun no responde (${e.message})"
+                    }
+                }
+                antena
             }
-        }
-
-        // Internet
-        val internet = mutableListOf<Canal>()
-        try {
-            val incluida = assets.open("canales.m3u").bufferedReader().use { it.readText() }
-            internet += Fuentes.leerM3u(incluida, NUMERO_INICIAL_INTERNET)
-        } catch (e: Exception) {
-            avisos += "Lista incluida: ${e.message}"
-        }
-        // Canales de México de repos públicos (iptv-org, Free-TV). Primero la versión más
-        // nueva de GitHub, para no tener que reinstalar; si no responde, la que viene en el APK.
-        try {
-            val mexico = try {
-                Fuentes.descargarTexto(LISTA_MEXICO_GITHUB, 5_000)
-                    .takeIf { it.startsWith("#EXTM3U") } ?: error("lista vacía")
-            } catch (_: Exception) {
-                assets.open("canales_mexico.m3u").bufferedReader().use { it.readText() }
+            val incluidaJob = async {
+                try { Fuentes.leerM3u(leerAsset("canales.m3u"), NUMERO_INICIAL_INTERNET) } catch (e: Exception) {
+                    avisos += "Lista incluida: ${e.message}"; emptyList<Canal>()
+                }
             }
-            internet += Fuentes.leerM3u(mexico, NUMERO_INICIAL_INTERNET + internet.size)
-        } catch (e: Exception) {
-            avisos += "Canales de México: ${e.message}"
-        }
-        // Catálogo adicional curado: solo señales gratuitas publicadas por sus emisoras.
-        // Si la lista externa no responde, el catálogo integrado sigue funcionando normalmente.
-        try {
-            val oficiales = Fuentes.descargarTexto(LISTA_OFICIAL_GRATUITA, 5_000)
-            internet += Fuentes.leerM3u(oficiales, NUMERO_INICIAL_INTERNET + internet.size)
-        } catch (_: Exception) { }
-        if (urlLista.isNotEmpty()) {
-            try {
-                val extra = Fuentes.descargarTexto(urlLista)
-                internet += Fuentes.leerM3u(extra, NUMERO_INICIAL_INTERNET + internet.size)
-            } catch (e: Exception) {
-                avisos += "Lista M3U extra: ${e.message}"
+            // Canales de México de repos públicos (iptv-org, Free-TV). Primero la versión más
+            // nueva de GitHub, para no tener que reinstalar; si no responde, la que viene en el APK.
+            val mexicoJob = async {
+                try {
+                    val texto = try {
+                        Fuentes.descargarTexto(LISTA_MEXICO_GITHUB, 5_000)
+                            .takeIf { it.startsWith("#EXTM3U") } ?: error("lista vacía")
+                    } catch (_: Exception) {
+                        leerAsset("canales_mexico.m3u")
+                    }
+                    Fuentes.leerM3u(texto, NUMERO_INICIAL_MEXICO)
+                } catch (e: Exception) {
+                    avisos += "Canales de México: ${e.message}"; emptyList<Canal>()
+                }
             }
+            // Catálogo adicional curado: si la lista externa no responde, no pasa nada.
+            val oficialesJob = async {
+                try {
+                    Fuentes.leerM3u(Fuentes.descargarTexto(LISTA_OFICIAL_GRATUITA, 5_000), NUMERO_INICIAL_OFICIALES)
+                } catch (_: Exception) { emptyList<Canal>() }
+            }
+            val extraJob = async {
+                if (urlLista.isEmpty()) emptyList<Canal>() else try {
+                    Fuentes.leerM3u(Fuentes.descargarTexto(urlLista), NUMERO_INICIAL_EXTRA)
+                } catch (e: Exception) {
+                    avisos += "Lista M3U extra: ${e.message}"; emptyList<Canal>()
+                }
+            }
+            val internet = incluidaJob.await() + mexicoJob.await() + oficialesJob.await() + extraJob.await()
+            val todos = withContext(Dispatchers.Default) { Fuentes.combinar(antenaJob.await(), internet) }
+            Pair(todos, avisos.toList())
         }
-
-        Pair(Fuentes.combinar(antena, internet), avisos)
     }
 
-    private fun filtrar(texto: String) {
+    // ================================================================ Favoritos
+
+    private fun favoritos(): Set<String> = prefs.getStringSet(K_FAVORITOS, emptySet()).orEmpty()
+
+    private fun esFavorito(c: Canal) = claveFavorito(c) in favoritos()
+
+    /** Los favoritos van primero, en el mismo orden en que vienen en las listas. */
+    private fun ordenarFavoritos(lista: List<Canal>): List<Canal> {
+        val f = favoritos()
+        if (f.isEmpty()) return lista
+        val (fav, resto) = lista.partition { claveFavorito(it) in f }
+        return fav + resto
+    }
+
+    private fun cambiarFavorito(c: Canal) {
+        val f = favoritos().toMutableSet()
+        val clave = claveFavorito(c)
+        val agregado = if (f.remove(clave)) false else f.add(clave)
+        prefs.edit().putStringSet(K_FAVORITOS, f).apply()
+        adaptador.favoritos = f
+        canales = ordenarFavoritos(canalesSinOrden)
+        filtrar(buscador.text.toString(), reiniciar = false)
+        if (modo == Modo.INICIO) {
+            val pos = adaptador.canales.indexOf(c)
+            if (pos >= 0) enfocarTarjeta(pos)
+        }
+        Toast.makeText(
+            this,
+            if (agregado) "⭐ ${c.nombre} está en favoritos" else "${c.nombre} ya no está en favoritos",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun filtrar(texto: String, reiniciar: Boolean) {
         val q = normalizar(texto)
         val lista = if (q.isEmpty()) canales else canales.filter { c ->
             normalizar(c.nombre).contains(q) ||
@@ -441,13 +523,16 @@ class MainActivity : AppCompatActivity() {
                 c.numero.startsWith(q) ||
                 c.numero.replace(".", "").startsWith(q.replace(".", ""))
         }
+        if (reiniciar) adaptador.reiniciarPaginas()
         adaptador.canales = lista
         sinResultados.visibility = if (lista.isEmpty() && canales.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun enfocarTarjeta(pos: Int) {
-        if (adaptador.itemCount == 0) return
-        val p = pos.coerceIn(0, adaptador.itemCount - 1)
+        val total = adaptador.canales.size
+        if (total == 0) return
+        val p = pos.coerceIn(0, total - 1)
+        adaptador.mostrarHasta(p)   // carga perezosa: crea su página si todavía no existe
         rejilla.scrollToPosition(p)
         rejilla.post {
             rejilla.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus()
@@ -619,12 +704,16 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun textoBotonFavorito(c: Canal) =
+        if (esFavorito(c)) "💔 Quitar de favoritos" else "⭐ Favorito"
+
     /** Panel de cada canal: activa/desactiva fuentes y muestra cuáles fallaron recientemente. */
     private fun configurarSenalesCanal(c: Canal) {
         if (c.soloAntena) {
             AlertDialog.Builder(this)
                 .setTitle("⚙ ${c.nombre}")
                 .setMessage("Este canal todavía no tiene una señal de internet gratuita y reproducible registrada. Por ahora solo está disponible mediante antena/HDHomeRun. No agregué retransmisiones de origen dudoso.")
+                .setNegativeButton(textoBotonFavorito(c)) { _, _ -> cambiarFavorito(c) }
                 .setPositiveButton("Entendido", null)
                 .show()
             return
@@ -716,6 +805,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putStringSet(K_FUENTES_FAIL, nuevas).apply()
                 configurarSenalesCanal(c)
             }
+            .setNegativeButton(textoBotonFavorito(c)) { _, _ -> cambiarFavorito(c) }
             .setPositiveButton("Listo", null)
             .show()
     }
@@ -1019,6 +1109,14 @@ class MainActivity : AppCompatActivity() {
 
     // ================================================================ Control remoto
 
+    /** Canal de la tarjeta que tiene el foco (null si el foco está en el buscador o un botón). */
+    private fun canalEnfocadoEnRejilla(): Canal? {
+        if (modo != Modo.INICIO) return null
+        val v = currentFocus ?: return null
+        if (v.parent !== rejilla) return null
+        return adaptador.canales.getOrNull(rejilla.getChildAdapterPosition(v))
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val esOk = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
             event.keyCode == KeyEvent.KEYCODE_ENTER ||
@@ -1029,8 +1127,10 @@ class MainActivity : AppCompatActivity() {
                 if (event.repeatCount == 0) {
                     mantenerOkAtendido = false
                     manejador.removeCallbacks(abrirConfigCanalPorMantenerOk)
-                    if (actual != null) {
-                        manejador.postDelayed(abrirConfigCanalPorMantenerOk, 3000L)
+                    // En pantalla completa: el canal que ves. En el catálogo: la tarjeta enfocada.
+                    canalMantenido = if (modo == Modo.COMPLETO) actual else canalEnfocadoEnRejilla()
+                    if (canalMantenido != null) {
+                        manejador.postDelayed(abrirConfigCanalPorMantenerOk, MS_MANTENER_OK)
                     }
                 } else if (mantenerOkAtendido) {
                     return true
@@ -1075,6 +1175,9 @@ class MainActivity : AppCompatActivity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_MENU -> {
                 abrirAjustes(); return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                canalEnfocadoEnRejilla()?.let { cambiarFavorito(it); return true }
             }
             KeyEvent.KEYCODE_BACK -> {
                 if (buscador.text.isNotEmpty()) {
