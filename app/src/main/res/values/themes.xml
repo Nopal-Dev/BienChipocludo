@@ -20,4 +20,19 @@
         <item name="colorAccent">@color/chicle</item>
         <item name="android:windowBackground">@drawable/tarjeta_info</item>
     </style>
+
+    <!-- Botones tipo píldora de la sección YouTube -->
+    <style name="PildoraYt">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginStart">10dp</item>
+        <item name="android:background">@drawable/pildora</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:textColor">@color/texto_pildora</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
 </resources>

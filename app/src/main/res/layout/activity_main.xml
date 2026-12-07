@@ -60,10 +60,10 @@
 
             <EditText
                 android:id="@+id/buscador"
-                android:layout_width="260dp"
+                android:layout_width="210dp"
                 android:layout_height="48dp"
                 android:background="@drawable/buscador"
-                android:hint="🔎  Busca por nombre o número"
+                android:hint="🔎  Nombre o número"
                 android:imeOptions="actionSearch|flagNoExtractUi"
                 android:importantForAutofill="no"
                 android:inputType="text"
@@ -87,6 +87,19 @@
                 android:text="⬇ Actualizar"
                 android:textColor="@color/texto_pildora"
                 android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/botonYoutube"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/pildora"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="▶"
+                android:textColor="#FFFF0033"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <TextView
