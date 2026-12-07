@@ -5,7 +5,7 @@ publican los repos públicos iptv-org/iptv y Free-TV/IPTV, sin tocar canales.m3u
 
 Uso (desde la raíz del repo, con los repos clonados aparte):
   python herramientas/generar_canales_mexico.py \
-      --iptv RUTA/iptv-org-iptv --db RUTA/iptv-org-database --freetv RUTA/Free-TV-IPTV
+      --iptv RUTA/iptv-org-iptv --db RUTA/iptv-org-database --freetv RUTA/Free-TV-IPTV \\
       --freetv-m3u RUTA/playlist_mexico.m3u8 --pablopom RUTA/TELEVISION9
 
 Reglas:
@@ -69,6 +69,7 @@ def normalizar(t: str) -> str:
 
 
 def limpiar_nombre(nombre: str) -> str:
+    nombre = nombre.replace("Ⓢ", "")                                # marca editorial de algunas listas
     nombre = re.sub(r"\[[^\]]*\]", "", nombre)                  # [Not 24/7], [Geo-blocked]
     nombre = re.sub(r"\(\s*\d{3,4}p\s*\)", "", nombre)           # (720p)
     nombre = re.sub(r"\s+Pluto TV$", "", nombre.strip())          # "Acapulco Shore Pluto TV"
@@ -202,6 +203,10 @@ def main():
             if tvg_id.lower().endswith(".es"):
                 continue
             agregar(tvg_id, nombre_crudo, url, extinf)
+            logo_lista = re.search(r'tvg-logo="([^"]+)"', extinf)
+            clave = normalizar(limpiar_nombre(nombre_crudo))
+            if logo_lista and clave in canales:
+                canales[clave]["logo"] = logo_lista.group(1)
 
     # PABLOPOM/TELEVISION9 mezcla señales abiertas con feeds de paga/no verificables.
     # Importamos exclusivamente los cinco feeds MDStream de Multimedios identificados
