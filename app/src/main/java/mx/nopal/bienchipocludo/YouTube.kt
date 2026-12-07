@@ -18,27 +18,29 @@ data class Video(
     val canalId: String = "",
     /** Fecha de publicación (ISO 8601), solo para ordenar "Mis canales". */
     val publicado: String = "",
+    /** Video vertical corto (Shorts): se reproduce en el reproductor vertical. */
+    val esShort: Boolean = false,
 ) {
     fun aJson(): JSONObject = JSONObject()
         .put("id", id).put("titulo", titulo).put("canal", canal)
         .put("mini", miniatura).put("dur", duracion).put("vivo", enVivo)
-        .put("canalId", canalId)
+        .put("canalId", canalId).put("short", esShort)
 
     companion object {
         fun deJson(o: JSONObject) = Video(
             o.getString("id"), o.optString("titulo"), o.optString("canal"),
             o.optString("mini"), o.optString("dur"), o.optBoolean("vivo"),
-            o.optString("canalId"),
+            o.optString("canalId"), esShort = o.optBoolean("short"),
         )
     }
 }
 
 /** Un canal de YouTube que sigues. [id] puede venir vacío si solo se conoce el @usuario. */
-data class CanalYt(val id: String, val nombre: String, val usuario: String = "") {
-    fun aJson(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("usuario", usuario)
+data class CanalYt(val id: String, val nombre: String, val usuario: String = "", val avatar: String = "") {
+    fun aJson(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("usuario", usuario).put("avatar", avatar)
 
     companion object {
-        fun deJson(o: JSONObject) = CanalYt(o.optString("id"), o.optString("nombre"), o.optString("usuario"))
+        fun deJson(o: JSONObject) = CanalYt(o.optString("id"), o.optString("nombre"), o.optString("usuario"), o.optString("avatar"))
 
         /** Canales mexicanos que vienen de fábrica en "Mis canales". */
         val DE_FABRICA = listOf(
@@ -67,18 +69,19 @@ object FeedsYouTube {
     private const val NAVEGADOR =
         "Mozilla/5.0 (Linux; Android 9; AFTMM) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 
-    /** Últimos videos (sin Shorts) de un canal. */
+    /** Últimos videos de un canal; los Shorts vienen marcados con [Video.esShort]. */
     fun videosDeCanal(canalId: String): List<Video> {
         val xml = descargar("https://www.youtube.com/feeds/videos.xml?channel_id=$canalId")
         return xml.split("<entry>").drop(1).mapNotNull { e ->
             val id = etiqueta(e, "yt:videoId") ?: return@mapNotNull null
             val enlace = Regex("""<link rel="alternate" href="([^"]+)"""").find(e)?.groupValues?.get(1).orEmpty()
-            if ("/shorts/" in enlace) return@mapNotNull null   // los Shorts son verticales: se ven feo en la tele
+            val esShort = "/shorts/" in enlace
             Video(
                 id = id,
                 titulo = etiqueta(e, "title").orEmpty(),
                 canal = etiqueta(e, "name").orEmpty(),
-                miniatura = "https://i.ytimg.com/vi/$id/mqdefault.jpg",
+                miniatura = "https://i.ytimg.com/vi/$id/" + if (esShort) "hqdefault.jpg" else "mqdefault.jpg",
+                esShort = esShort,
                 canalId = etiqueta(e, "yt:channelId") ?: canalId,
                 publicado = etiqueta(e, "published").orEmpty(),
             )
@@ -156,7 +159,10 @@ class YouTubeApi(private val clave: String, private val token: String? = null) {
             o.optJSONArray("items").objetos().forEach { s ->
                 val sn = s.optJSONObject("snippet") ?: return@forEach
                 val id = sn.optJSONObject("resourceId")?.optString("channelId").orEmpty()
-                if (id.isNotBlank()) res += CanalYt(id, sn.optString("title"))
+                val avatar = sn.optJSONObject("thumbnails")?.let { t ->
+                    listOf("medium", "high", "default").firstNotNullOfOrNull { k -> t.optJSONObject(k)?.optString("url")?.ifBlank { null } }
+                }.orEmpty()
+                if (id.isNotBlank()) res += CanalYt(id, sn.optString("title"), avatar = avatar)
             }
             pagina = o.optString("nextPageToken").ifBlank { null }
         } while (pagina != null && res.size < maximo)
@@ -174,10 +180,58 @@ class YouTubeApi(private val clave: String, private val token: String? = null) {
         return PaginaVideos(o.optJSONArray("items").objetos().map(::videoDeItem), o.optString("nextPageToken").ifBlank { null })
     }
 
-    /** Nombre de tu canal / cuenta (necesita sesión). */
-    fun miNombre(): String {
+    /** Tu canal / cuenta: ID, nombre y foto (necesita sesión). Null si la cuenta no tiene canal. */
+    fun miPerfil(): CanalYt? {
         val o = pedir("channels", mapOf("part" to "snippet", "mine" to "true"))
-        return o.optJSONArray("items").objetos().firstOrNull()?.optJSONObject("snippet")?.optString("title").orEmpty()
+        val item = o.optJSONArray("items").objetos().firstOrNull() ?: return null
+        val sn = item.optJSONObject("snippet")
+        val avatar = sn?.optJSONObject("thumbnails")?.let { t ->
+            listOf("medium", "default").firstNotNullOfOrNull { k -> t.optJSONObject(k)?.optString("url")?.ifBlank { null } }
+        }.orEmpty()
+        return CanalYt(item.optString("id"), sn?.optString("title").orEmpty(), avatar = avatar)
+    }
+
+    /**
+     * Shorts recientes de varios canales. Usa la lista automática de Shorts de cada canal
+     * ("UUSH…", 1 unidad por canal); si YouTube no la da, toma de las subidas los de ≤ 60 s.
+     */
+    fun shortsDeCanales(ids: List<String>, porCanal: Int = 4): List<Video> {
+        var algunaLista = false
+        val res = ids.flatMap { id ->
+            try {
+                val o = pedir(
+                    "playlistItems", mapOf(
+                        "part" to "snippet,contentDetails",
+                        "playlistId" to "UUSH" + id.removePrefix("UC"),
+                        "maxResults" to porCanal.toString(),
+                    )
+                )
+                algunaLista = true
+                o.optJSONArray("items").objetos().mapNotNull { it -> itemDeLista(it, id, esShort = true) }
+            } catch (e: IOException) {
+                if (e.message?.contains("cuota") == true || e.message?.contains("clave") == true) throw e
+                emptyList()   // canal sin Shorts
+            }
+        }
+        if (res.isNotEmpty() || algunaLista) return res
+        // Plan B: subidas normales filtradas por duración.
+        return videosDeCanales(ids, porCanal = 10, soloShorts = true)
+    }
+
+    private fun itemDeLista(it: JSONObject, canalId: String, esShort: Boolean): Video? {
+        val sn = it.optJSONObject("snippet") ?: return null
+        val vid = sn.optJSONObject("resourceId")?.optString("videoId")?.ifBlank { null } ?: return null
+        if (sn.optString("title") == "Private video" || sn.optString("title") == "Deleted video") return null
+        return Video(
+            id = vid,
+            titulo = sn.optString("title"),
+            canal = sn.optString("videoOwnerChannelTitle").ifBlank { sn.optString("channelTitle") },
+            miniatura = "https://i.ytimg.com/vi/$vid/" + if (esShort) "hqdefault.jpg" else "mqdefault.jpg",
+            canalId = canalId,
+            publicado = it.optJSONObject("contentDetails")?.optString("videoPublishedAt")?.ifBlank { null }
+                ?: sn.optString("publishedAt"),
+            esShort = esShort,
+        )
     }
 
     private val base = "https://www.googleapis.com/youtube/v3/"
@@ -230,14 +284,18 @@ class YouTubeApi(private val clave: String, private val token: String? = null) {
         )
         val item = o.optJSONArray("items").objetos().firstOrNull()
             ?: throw IOException(if (id != null) "No encontré ese canal" else "No encontré el canal @$usuario")
-        return CanalYt(item.optString("id"), item.optJSONObject("snippet")?.optString("title").orEmpty(), if (id == null) usuario else "")
+        val sn = item.optJSONObject("snippet")
+        val avatar = sn?.optJSONObject("thumbnails")?.let { th ->
+            listOf("medium", "default").firstNotNullOfOrNull { k -> th.optJSONObject(k)?.optString("url")?.ifBlank { null } }
+        }.orEmpty()
+        return CanalYt(item.optString("id"), sn?.optString("title").orEmpty(), if (id == null) usuario else "", avatar)
     }
 
     /**
      * Últimos videos de varios canales usando su lista de "subidas" (1 unidad por canal
      * + 1 por cada 50 videos para la duración). Quita los Shorts (60 s o menos).
      */
-    fun videosDeCanales(ids: List<String>, porCanal: Int = 12): List<Video> {
+    fun videosDeCanales(ids: List<String>, porCanal: Int = 12, soloShorts: Boolean = false): List<Video> {
         val basicos = ids.flatMap { id ->
             try {
                 val o = pedir(
@@ -280,8 +338,14 @@ class YouTubeApi(private val clave: String, private val token: String? = null) {
         }
         return basicos
             .filter { it.id in duraciones }                       // existe y es público
-            .filter { it.id in vivos || (segundos[it.id] ?: 0) > 60 }  // sin Shorts
-            .map { it.copy(duracion = duraciones[it.id].orEmpty(), enVivo = it.id in vivos) }
+            .filter {
+                val s = segundos[it.id] ?: 0
+                if (soloShorts) it.id !in vivos && s in 1..60 else it.id in vivos || s > 60
+            }
+            .map {
+                if (soloShorts) it.copy(esShort = true, miniatura = "https://i.ytimg.com/vi/${it.id}/hqdefault.jpg")
+                else it.copy(duracion = duraciones[it.id].orEmpty(), enVivo = it.id in vivos)
+            }
     }
 
     /** La búsqueda no trae duración: se piden los detalles de esos videos (cuesta 1 unidad). */

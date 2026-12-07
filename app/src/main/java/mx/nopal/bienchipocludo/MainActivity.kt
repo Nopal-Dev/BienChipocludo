@@ -239,6 +239,7 @@ class MainActivity : AppCompatActivity() {
         consultarClimaPorInternet()
         manejador.postDelayed(actualizarClima, 30 * 60_000L)
         buscarActualizacion(silencioso = true)
+        AutoInicio.aplicar(this)   // si está activado "abrir al encender", deja el servicio escuchando
     }
 
     override fun onStart() {
@@ -709,14 +710,23 @@ class MainActivity : AppCompatActivity() {
             if (agregado && clave !in this) add(clave)
             if (!agregado) remove(clave)
         }
+        // Recordar dónde estabas para no brincar al principio de la lista.
+        val posAntes = adaptador.canales.indexOf(c)
+        val scrollAntes = rejilla.layoutManager?.onSaveInstanceState()
         prefs.edit().putStringSet(K_FAVORITOS, f).apply()
         guardarOrdenFavoritos(orden)
         adaptador.favoritos = f
         canales = ordenarFavoritos(canalesSinOrden)
         filtrar(buscador.text.toString(), reiniciar = false)
-        if (modo == Modo.INICIO) {
-            val pos = adaptador.canales.indexOf(c)
-            if (pos >= 0) enfocarTarjeta(pos)
+        if (modo == Modo.INICIO && posAntes >= 0) {
+            // El canal se fue arriba (favoritos primero), pero el foco y el scroll se quedan donde estabas.
+            rejilla.layoutManager?.onRestoreInstanceState(scrollAntes)
+            val p = posAntes.coerceAtMost(adaptador.canales.size - 1)
+            adaptador.mostrarHasta(p)
+            rejilla.post {
+                rejilla.layoutManager?.onRestoreInstanceState(scrollAntes)
+                rejilla.post { rejilla.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus() }
+            }
         }
         Toast.makeText(
             this,
@@ -1087,6 +1097,13 @@ class MainActivity : AppCompatActivity() {
             "Transcodificar antena: vacío, mobile o heavy (solo HDHomeRun EXTEND)",
             K_TRANSCODE, "",
         )
+        val autoInicio = CheckBox(this).apply {
+            text = "📺 Abrir BienChipocludo al encender la tele"
+            textSize = 16f
+            isChecked = AutoInicio.activo(this@MainActivity)
+            setPadding(8, 24, 0, 8)
+        }
+        contenedor.addView(autoInicio)
         contenedor.addView(TextView(this).apply {
             text = "🛠 Configurar señales por canal"
             textSize = 16f
@@ -1107,11 +1124,36 @@ class MainActivity : AppCompatActivity() {
                     .putString(K_IP, ip.text.toString().trim())
                     .putString(K_LISTA, campoLista.text.toString().trim())
                     .putString(K_TRANSCODE, transcode.text.toString().trim().lowercase())
+                    .putBoolean(AutoInicio.K_ACTIVO, autoInicio.isChecked)
                     .apply()
+                AutoInicio.aplicar(this)
+                if (autoInicio.isChecked && AutoInicio.faltaPermiso(this)) pedirPermisoAutoInicio()
                 recargar()
             }
             .setNeutralButton("↻ Recargar") { _, _ -> recargar() }
             .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** Fire OS 8 (Android 11): para abrirse sola necesita "mostrar sobre otras apps". */
+    private fun pedirPermisoAutoInicio() {
+        AlertDialog.Builder(this)
+            .setTitle("Falta un permisito 🔑")
+            .setMessage(
+                "Para que BienChipocludo se abra sola al encender la tele, dale el permiso de " +
+                    "\"Mostrar sobre otras apps\".\n\nSi no se abre la pantalla del permiso: Configuración → " +
+                    "Aplicaciones → Administrar aplicaciones instaladas → BienChipocludo → Permisos."
+            )
+            .setPositiveButton("Abrir permiso") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } catch (_: Exception) {
+                        Toast.makeText(this, "Esta tele no tiene esa pantalla; busca el permiso en Configuración → Aplicaciones.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Luego", null)
             .show()
     }
 

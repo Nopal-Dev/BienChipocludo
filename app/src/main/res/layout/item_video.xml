@@ -2,18 +2,16 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="7dp"
-    android:background="@drawable/tarjeta"
+    android:layout_margin="6dp"
     android:focusable="true"
     android:focusableInTouchMode="false"
     android:orientation="vertical"
-    android:padding="7dp">
+    android:padding="5dp">
 
     <FrameLayout
         android:id="@+id/zonaMini"
         android:layout_width="match_parent"
-        android:layout_height="108dp"
-        android:background="@drawable/zona_logo">
+        android:layout_height="112dp">
 
         <ImageView
             android:id="@+id/miniatura"
@@ -27,10 +25,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|end"
-            android:layout_margin="5dp"
-            android:background="#CC000000"
+            android:layout_margin="6dp"
             android:paddingStart="5dp"
+            android:paddingTop="1dp"
             android:paddingEnd="5dp"
+            android:paddingBottom="1dp"
             android:textColor="#FFFFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -40,21 +39,21 @@
         android:id="@+id/tituloVideo"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="8dp"
         android:ellipsize="end"
         android:lines="2"
         android:maxLines="2"
-        android:textColor="@color/uva"
-        android:textSize="13sp"
+        android:textColor="#FFF1F1F1"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/canalVideo"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="3dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/uva_suave"
+        android:textColor="#FFAAAAAA"
         android:textSize="12sp" />
 </LinearLayout>
