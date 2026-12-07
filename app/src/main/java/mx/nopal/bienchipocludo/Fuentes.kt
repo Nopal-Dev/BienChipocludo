@@ -125,7 +125,8 @@ object Fuentes {
         // Nombres y claves normalizados una sola vez: con cientos de canales, normalizar
         // dentro de los ciclos hacía que la Fire TV se trabara al cargar.
         val nombreAntena = antena.map { normalizar(it.nombre) }
-        val nombreInternet = internet.map { normalizar(it.nombre) }
+        // Quita el sufijo que identifica las variantes online del mismo canal.
+        val nombreInternet = internet.map { normalizar(it.nombre).removeSuffix(" (internet)") }
         val clavesInternet = internet.map { c -> c.claves.filter { it.isNotBlank() }.map { normalizar(it) } }
 
         fun coincide(a: Int, t: Int): Boolean {
@@ -142,7 +143,7 @@ object Fuentes {
         val indice = HashMap<String, Int>()
 
         fun agregar(c: Canal, nombre: String) {
-            if (!c.soloAntena) indice.putIfAbsent("${c.antena}|$nombre", resultado.size)
+            indice.putIfAbsent("${c.antena}|$nombre", resultado.size)
             resultado += c
             nombreResultado += nombre
         }
@@ -158,21 +159,33 @@ object Fuentes {
             }
         }
 
-        val tarjetasUsadas = HashSet<Canal>()
         for (t in internet.indices) {
             val c = internet[t]
             if (c.soloAntena) {
-                if (antena.indices.any { coincide(it, t) } || !tarjetasUsadas.add(c)) continue
-                agregar(c, nombreInternet[t])
+                if (antena.indices.any { coincide(it, t) }) continue
+                val clave = "${c.antena}|${nombreInternet[t]}"
+                if (clave !in indice) agregar(c, nombreInternet[t])
                 continue
             }
             val existente = indice["${c.antena}|${nombreInternet[t]}"]
             if (existente != null) {
                 val base = resultado[existente]
-                resultado[existente] = base.copy(
-                    alternativas = (base.alternativas + c.url + c.alternativas)
-                        .filter { it != base.url }.distinct()
-                )
+                resultado[existente] = if (base.soloAntena) {
+                    // Sustituye el marcador sin URL por la señal online encontrada en otra lista.
+                    c.copy(
+                        numero = base.numero,
+                        nombre = base.nombre,
+                        logo = base.logo ?: c.logo,
+                        grupo = base.grupo,
+                        claves = base.claves,
+                        alternativas = c.alternativas.distinct().filter { it != c.url },
+                    )
+                } else {
+                    base.copy(
+                        alternativas = (base.alternativas + c.url + c.alternativas)
+                            .filter { it != base.url }.distinct()
+                    )
+                }
             } else {
                 agregar(c, nombreInternet[t])
             }
