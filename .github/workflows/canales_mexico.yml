@@ -4,6 +4,11 @@ name: Actualizar canales de México
 # Free-TV. La app descarga ese archivo directo de GitHub, así que los canales se
 # actualizan sin reinstalar. (Este push no vuelve a compilar el APK.)
 on:
+  push:
+    branches: [main]
+    paths:
+      - "herramientas/generar_canales_mexico.py"
+      - ".github/workflows/canales_mexico.yml"
   schedule:
     - cron: "17 9 * * 1"   # lunes, 3:17 a.m. en Monterrey
   workflow_dispatch:
@@ -25,10 +30,18 @@ jobs:
           git clone --depth 1 --filter=blob:none --sparse https://github.com/iptv-org/database db
           git -C db sparse-checkout set --no-cone '/data/channels.csv' '/data/logos.csv'
           git clone --depth 1 --filter=blob:none --sparse https://github.com/Free-TV/IPTV freetv
-          git -C freetv sparse-checkout set --no-cone '/lists/mexico.md'
+          git -C freetv sparse-checkout set --no-cone '/lists/mexico.md' '/playlists/playlist_mexico.m3u8'
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/PABLOPOM/m3u pablopom
+          git -C pablopom sparse-checkout set --no-cone '/TELEVISION9'
 
       - name: Generar lista
-        run: python3 herramientas/generar_canales_mexico.py --iptv /tmp/fuentes/iptv --db /tmp/fuentes/db --freetv /tmp/fuentes/freetv
+        run: |
+          python3 herramientas/generar_canales_mexico.py \
+            --iptv /tmp/fuentes/iptv \
+            --db /tmp/fuentes/db \
+            --freetv /tmp/fuentes/freetv \
+            --freetv-m3u /tmp/fuentes/freetv/playlists/playlist_mexico.m3u8 \
+            --pablopom /tmp/fuentes/pablopom/TELEVISION9
 
       - name: Guardar si cambió
         run: |
