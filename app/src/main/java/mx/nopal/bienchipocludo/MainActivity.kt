@@ -294,7 +294,12 @@ class MainActivity : AppCompatActivity() {
         actual = c
         val fuentes = fuentesDelCanal(c)
         if (fuentes.isEmpty()) {
-            mostrarAviso("Todas las señales de ${c.nombre} están apagadas. Entra a ⚙ → Configurar señales.")
+            val aviso = if (c.soloAntena) {
+                "${c.nombre} todavía no tiene una señal gratuita de internet compatible."
+            } else {
+                "Todas las señales de ${c.nombre} están apagadas. Entra a ⚙ → Configurar señales."
+            }
+            mostrarAviso(aviso)
             return
         }
         indiceFuenteActual = indiceFuente.coerceIn(0, fuentes.lastIndex)
