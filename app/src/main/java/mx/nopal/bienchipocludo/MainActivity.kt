@@ -30,6 +30,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -78,6 +80,9 @@ class MainActivity : AppCompatActivity() {
         private const val K_FUENTES_FAIL = "fuentes_fallidas"
         private const val K_FUENTE_PREFERIDA = "fuente_preferida_"
         private const val K_ORDEN_FAVORITOS = "orden_favoritos"
+        private const val K_PERFILES = "perfiles_lista"
+        private const val K_PERFIL_ACTIVO = "perfil_activo"
+        private const val K_PERFIL_DATOS = "perfil_datos_"
         private const val LISTA_OFICIAL_GRATUITA = "https://m3uplayerpro.com/free-streams/country/mexico/playlist.m3u"
         /** Todos los canales de México de repos públicos (se regenera cada semana en GitHub). */
         private const val LISTA_MEXICO_GITHUB =
@@ -179,6 +184,7 @@ class MainActivity : AppCompatActivity() {
         cartelNombre = findViewById(R.id.cartelNombre)
         cartelFuente = findViewById(R.id.cartelFuente)
         prefs = getSharedPreferences("tele", MODE_PRIVATE)
+        aplicarPerfilActivoAlIniciar()
 
         // Esquinas redondas en la vista previa
         marcoVideo.outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -1009,6 +1015,161 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ================================================================ Perfiles de uso
+
+    /** Cada perfil guarda preferencias personales, sin duplicar URLs ni ajustes de conexión globales. */
+    private fun clavesDePerfil(): Set<String> = prefs.all.keys.filter {
+        it == K_OSCURO || it == K_TONO || it == K_FAVORITOS ||
+            it == K_ORDEN_FAVORITOS || it == K_FUENTES_OFF ||
+            it == K_FUENTES_FAIL || it.startsWith(K_FUENTE_PREFERIDA)
+    }.toSet()
+
+    private fun capturarPerfil(): String {
+        val datos = JSONObject()
+        for (clave in clavesDePerfil()) {
+            when (val valor = prefs.all[clave]) {
+                is Boolean -> datos.put(clave, valor)
+                is String -> datos.put(clave, valor)
+                is Set<*> -> datos.put(clave, JSONArray(valor.filterIsInstance<String>()))
+            }
+        }
+        return datos.toString()
+    }
+
+    private fun nombresPerfiles(): MutableList<String> =
+        prefs.getString(K_PERFILES, "").orEmpty().split("\\n")
+            .filter { it.isNotBlank() }.toMutableList()
+
+    private fun guardarPerfil(nombre: String, activar: Boolean = true) {
+        val perfiles = nombresPerfiles()
+        if (nombre !in perfiles) perfiles.add(nombre)
+        prefs.edit()
+            .putString(K_PERFILES, perfiles.joinToString("\\n"))
+            .putString(K_PERFIL_DATOS + nombre, capturarPerfil())
+            .apply()
+        if (activar) prefs.edit().putString(K_PERFIL_ACTIVO, nombre).apply()
+        Toast.makeText(this, "Perfil «$nombre» guardado 💾", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun aplicarPerfil(nombre: String) {
+        val json = try {
+            JSONObject(prefs.getString(K_PERFIL_DATOS + nombre, "{}").orEmpty())
+        } catch (_: Exception) {
+            Toast.makeText(this, "No pude leer ese perfil.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val editor = prefs.edit()
+        // Reemplaza solo las preferencias que pertenecen al perfil.
+        clavesDePerfil().forEach { editor.remove(it) }
+        val claves = json.keys()
+        while (claves.hasNext()) {
+            val clave = claves.next()
+            when (val valor = json.get(clave)) {
+                is Boolean -> editor.putBoolean(clave, valor)
+                is String -> editor.putString(clave, valor)
+                is JSONArray -> {
+                    val conjunto = mutableSetOf<String>()
+                    for (i in 0 until valor.length()) valor.optString(i).takeIf { it.isNotBlank() }?.let(conjunto::add)
+                    editor.putStringSet(clave, conjunto)
+                }
+            }
+        }
+        editor.putString(K_PERFIL_ACTIVO, nombre).apply()
+        aplicarTema()
+        adaptador.favoritos = favoritos()
+        canales = ordenarFavoritos(canalesSinOrden)
+        filtrar(buscador.text.toString(), reiniciar = true)
+        Toast.makeText(this, "Perfil «$nombre» activado ✨", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun aplicarPerfilActivoAlIniciar() {
+        val nombre = prefs.getString(K_PERFIL_ACTIVO, null) ?: return
+        val json = try { JSONObject(prefs.getString(K_PERFIL_DATOS + nombre, "{}").orEmpty()) }
+        catch (_: Exception) { return }
+        val editor = prefs.edit()
+        val claves = json.keys()
+        while (claves.hasNext()) {
+            val clave = claves.next()
+            when (val valor = json.opt(clave)) {
+                is Boolean -> editor.putBoolean(clave, valor)
+                is String -> editor.putString(clave, valor)
+                is JSONArray -> {
+                    val conjunto = mutableSetOf<String>()
+                    for (i in 0 until valor.length()) valor.optString(i).takeIf { it.isNotBlank() }?.let(conjunto::add)
+                    editor.putStringSet(clave, conjunto)
+                }
+            }
+        }
+        editor.apply()
+    }
+
+    private fun abrirPerfiles() {
+        val perfiles = nombresPerfiles()
+        val activo = prefs.getString(K_PERFIL_ACTIVO, null)
+        val opciones = perfiles.map { if (it == activo) "✓  $it (activo)" else it }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("👥 Perfiles de uso")
+            .setItems(opciones) { _, cual ->
+                val nombre = perfiles[cual]
+                AlertDialog.Builder(this)
+                    .setTitle(nombre)
+                    .setItems(arrayOf("Usar este perfil", "Actualizar con la configuración actual", "Eliminar perfil")) { _, accion ->
+                        when (accion) {
+                            0 -> aplicarPerfil(nombre)
+                            1 -> guardarPerfil(nombre, activar = nombre == activo)
+                            2 -> confirmarEliminarPerfil(nombre)
+                        }
+                    }
+                    .setNegativeButton("Volver", null)
+                    .show()
+            }
+            .setPositiveButton("＋ Crear perfil") { _, _ -> pedirNombrePerfil() }
+            .setNeutralButton("Guardar perfil actual") { _, _ ->
+                val nombre = activo ?: "Mi perfil"
+                guardarPerfil(nombre)
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    private fun pedirNombrePerfil() {
+        val campo = EditText(this).apply {
+            hint = "Ej. Deportes, Infantil, Familiar"
+            setSingleLine(true)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("✨ Nuevo perfil")
+            .setMessage("Se guardarán tus favoritos, el orden, el tema y las señales activadas o desactivadas.")
+            .setView(campo)
+            .setPositiveButton("Guardar") { _, _ ->
+                val nombre = campo.text.toString().trim().take(28)
+                if (nombre.isBlank()) {
+                    Toast.makeText(this, "Ponle un nombre al perfil.", Toast.LENGTH_SHORT).show()
+                } else {
+                    guardarPerfil(nombre)
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun confirmarEliminarPerfil(nombre: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Eliminar «$nombre»")
+            .setMessage("Se borrará la configuración guardada de este perfil. No se puede deshacer.")
+            .setPositiveButton("Eliminar") { _, _ ->
+                val perfiles = nombresPerfiles().apply { remove(nombre) }
+                val editor = prefs.edit().putString(K_PERFILES, perfiles.joinToString("\\n"))
+                    .remove(K_PERFIL_DATOS + nombre)
+                if (prefs.getString(K_PERFIL_ACTIVO, null) == nombre) editor.remove(K_PERFIL_ACTIVO)
+                editor.apply()
+                Toast.makeText(this, "Perfil eliminado.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun abrirPersonalizar() {
         val d = resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
@@ -1063,6 +1224,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun fila() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        raiz.addView(encabezado("Perfiles de uso"))
+        raiz.addView(opcion("👥 Administrar perfiles") { abrirPerfiles() }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        })
 
         raiz.addView(encabezado("Modo"))
         val filaModo = fila()
