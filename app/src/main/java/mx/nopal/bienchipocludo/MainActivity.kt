@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var botonActualizar: TextView
     private lateinit var botonAjustes: TextView
     private lateinit var botonTema: TextView
+    private lateinit var botonSalir: TextView
     private lateinit var titulo: TextView
     private lateinit var subtitulo: TextView
     private lateinit var panelInfo: View
@@ -161,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         botonActualizar = findViewById(R.id.botonActualizar)
         botonAjustes = findViewById(R.id.botonAjustes)
         botonTema = findViewById(R.id.botonTema)
+        botonSalir = findViewById(R.id.botonSalir)
         titulo = findViewById(R.id.titulo)
         subtitulo = findViewById(R.id.subtitulo)
         panelInfo = findViewById(R.id.panelInfo)
@@ -202,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         botonActualizar.setOnClickListener { buscarActualizacion(silencioso = false) }
         botonAjustes.setOnClickListener { abrirAjustes() }
         botonTema.setOnClickListener { abrirPersonalizar() }
+        botonSalir.setOnClickListener { finishAffinity() }
 
         recargar()
         buscarActualizacion(silencioso = true)
