@@ -1,7 +1,7 @@
 name: Actualizar canales de México
 
-# Regenera app/src/main/assets/canales_mexico.m3u con lo más nuevo de iptv-org y
-# Free-TV. La app descarga ese archivo directo de GitHub, así que los canales se
+# Regenera app/src/main/assets/canales_mexico.m3u con iptv-org, Free-TV (dos listas)
+# y una selección limitada de feeds Multimedios de PABLOPOM. La app descarga el archivo
 # actualizan sin reinstalar. (Este push no vuelve a compilar el APK.)
 on:
   push:
