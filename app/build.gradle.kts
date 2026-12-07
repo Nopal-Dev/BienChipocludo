@@ -19,6 +19,11 @@ android {
         // Clave de YouTube Data API v3 (secreto YOUTUBE_API_KEY en GitHub). Vacía = se pide en la app.
         val claveYoutube = (System.getenv("YOUTUBE_API_KEY") ?: "").replace("\"", "")
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$claveYoutube\"")
+        // Inicio de sesión estilo tele (ID de cliente OAuth tipo "TV y dispositivos de entrada limitada").
+        val clienteOauth = (System.getenv("YOUTUBE_OAUTH_CLIENT_ID") ?: "").replace("\"", "")
+        val secretoOauth = (System.getenv("YOUTUBE_OAUTH_CLIENT_SECRET") ?: "").replace("\"", "")
+        buildConfigField("String", "YOUTUBE_OAUTH_CLIENT_ID", "\"$clienteOauth\"")
+        buildConfigField("String", "YOUTUBE_OAUTH_CLIENT_SECRET", "\"$secretoOauth\"")
     }
 
     signingConfigs {
