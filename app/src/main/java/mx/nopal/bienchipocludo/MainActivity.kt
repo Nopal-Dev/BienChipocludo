@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         private const val K_FUENTES_OFF = "fuentes_desactivadas"
         private const val K_FUENTES_FAIL = "fuentes_fallidas"
         private const val K_FUENTE_PREFERIDA = "fuente_preferida_"
+        private const val K_ORDEN_FAVORITOS = "orden_favoritos"
         private const val LISTA_OFICIAL_GRATUITA = "https://m3uplayerpro.com/free-streams/country/mexico/playlist.m3u"
         /** Todos los canales de México de repos públicos (se regenera cada semana en GitHub). */
         private const val LISTA_MEXICO_GITHUB =
@@ -269,7 +270,7 @@ class MainActivity : AppCompatActivity() {
         val apagadas = prefs.getStringSet(K_FUENTES_OFF, emptySet()).orEmpty()
         val preferida = prefs.getString(K_FUENTE_PREFERIDA + c.url, null)
         return (listOf(c.url) + c.alternativas).distinct()
-            .filter { it !in apagadas }
+            .filter { it.startsWith("http", ignoreCase = true) && it !in apagadas }
             .sortedBy { if (it == preferida) 0 else 1 }
     }
 
@@ -289,12 +290,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun reproducir(c: Canal, indiceFuente: Int = 0, esPrueba: Boolean = false) {
-        if (c.soloAntena) return
         if (!esPrueba) urlEnPrueba = null
         actual = c
         val fuentes = fuentesDelCanal(c)
         if (fuentes.isEmpty()) {
-            mostrarAviso("Todas las señales de ${c.nombre} están apagadas. Entra a ⚙ → Configurar señales.")
+            val aviso = if (c.soloAntena) {
+                "${c.nombre} todavía no tiene una señal gratuita de internet compatible."
+            } else {
+                "Todas las señales de ${c.nombre} están apagadas. Entra a ⚙ → Configurar señales."
+            }
+            mostrarAviso(aviso)
             return
         }
         indiceFuenteActual = indiceFuente.coerceIn(0, fuentes.lastIndex)
@@ -398,8 +403,8 @@ class MainActivity : AppCompatActivity() {
 
         if (seleccionInicialHecha) return
         val ultimo = prefs.getString(K_ULTIMO, null)
-        val elegido = canales.firstOrNull { it.url == ultimo }
-            ?: canales.firstOrNull { !it.soloAntena }
+        val elegido = canales.firstOrNull { it.url == ultimo && fuentesDelCanal(it).isNotEmpty() }
+            ?: canales.firstOrNull { fuentesDelCanal(it).isNotEmpty() }
         val pos = adaptador.canales.indexOf(elegido).coerceAtLeast(0)
         if (modo == Modo.INICIO) enfocarTarjeta(pos)
         if (elegido != null) {
@@ -488,19 +493,61 @@ class MainActivity : AppCompatActivity() {
 
     private fun esFavorito(c: Canal) = claveFavorito(c) in favoritos()
 
-    /** Los favoritos van primero, en el mismo orden en que vienen en las listas. */
+    /** Orden manual y persistente de favoritos. */
+    private fun ordenFavoritos(): MutableList<String> {
+        val activos = favoritos()
+        val guardado = prefs.getString(K_ORDEN_FAVORITOS, "").orEmpty()
+            .split('\n').filter { it.isNotBlank() && it in activos }
+        val orden = guardado.toMutableList()
+        // Al migrar favoritos de versiones anteriores, conserva su orden actual en catálogo.
+        canalesSinOrden.forEach { canal ->
+            val clave = claveFavorito(canal)
+            if (clave in activos && clave !in orden) orden.add(clave)
+        }
+        activos.forEach { if (it !in orden) orden.add(it) }
+        return orden
+    }
+
+    private fun guardarOrdenFavoritos(orden: List<String>) {
+        prefs.edit().putString(K_ORDEN_FAVORITOS, orden.joinToString("\n")).apply()
+    }
+
     private fun ordenarFavoritos(lista: List<Canal>): List<Canal> {
         val f = favoritos()
         if (f.isEmpty()) return lista
+        val posiciones = ordenFavoritos().withIndex().associate { it.value to it.index }
         val (fav, resto) = lista.partition { claveFavorito(it) in f }
-        return fav + resto
+        return fav.sortedBy { posiciones[claveFavorito(it)] ?: Int.MAX_VALUE } + resto
+    }
+
+    private fun moverFavorito(c: Canal, direccion: Int) {
+        val clave = claveFavorito(c)
+        if (clave !in favoritos()) return
+        val orden = ordenFavoritos()
+        val desde = orden.indexOf(clave)
+        val hasta = (desde + direccion).coerceIn(0, orden.lastIndex)
+        if (desde < 0 || desde == hasta) {
+            Toast.makeText(this, "Ese favorito ya está en esa posición.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val movido = orden.removeAt(desde)
+        orden.add(hasta, movido)
+        guardarOrdenFavoritos(orden)
+        canales = ordenarFavoritos(canalesSinOrden)
+        filtrar(buscador.text.toString(), reiniciar = false)
+        Toast.makeText(this, "Orden de favoritos actualizado ⭐", Toast.LENGTH_SHORT).show()
     }
 
     private fun cambiarFavorito(c: Canal) {
         val f = favoritos().toMutableSet()
         val clave = claveFavorito(c)
         val agregado = if (f.remove(clave)) false else f.add(clave)
+        val orden = ordenFavoritos().apply {
+            if (agregado && clave !in this) add(clave)
+            if (!agregado) remove(clave)
+        }
         prefs.edit().putStringSet(K_FAVORITOS, f).apply()
+        guardarOrdenFavoritos(orden)
         adaptador.favoritos = f
         canales = ordenarFavoritos(canalesSinOrden)
         filtrar(buscador.text.toString(), reiniciar = false)
@@ -544,8 +591,8 @@ class MainActivity : AppCompatActivity() {
         infoNumero.text = c.numero
         infoNombre.text = c.nombre
         infoDetalle.text = when {
-            c.soloAntena -> "📡 Solo por antena · ${c.grupo}"
-            c.antena -> "📡 Antena (HDHomeRun)"
+            fuentesDelCanal(c).isEmpty() -> "⚠ Sin señal gratuita de internet disponible · ${c.grupo}"
+            c.antena -> "📡 HDHomeRun opcional · ${c.grupo}"
             else -> "🌐 Internet · ${c.grupo}"
         }
         // Espera tantito antes de cambiar la vista previa, por si sigues moviéndote.
@@ -556,10 +603,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun alElegir(c: Canal) {
         manejador.removeCallbacks(mostrarPrevia)
-        if (c.soloAntena) {
-            explicarSoloAntena(c)
-            return
-        }
         if (actual != c) {
             reintentos = 0
             reproducir(c)
@@ -569,11 +612,6 @@ class MainActivity : AppCompatActivity() {
 
     /** Pone el canal en el recuadro de video (vista previa o pantalla completa). */
     private fun ponerEnVideo(c: Canal) {
-        if (c.soloAntena) {
-            detener()
-            mostrarAviso("📡 ${c.nombre} llega por antena\nOK para ver cómo")
-            return
-        }
         if (actual != c) {
             reintentos = 0
             reproducir(c)
@@ -582,7 +620,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Siguiente / anterior canal que sí se pueda ver. */
     private fun cambiar(direccion: Int) {
-        val visibles = canales.filter { !it.soloAntena }
+        val visibles = canales.filter { fuentesDelCanal(it).isNotEmpty() }
         if (visibles.isEmpty()) return
         val i = visibles.indexOf(actual)
         val n = visibles.size
@@ -637,7 +675,7 @@ class MainActivity : AppCompatActivity() {
     private fun mostrarCartel(c: Canal) {
         cartelNumero.text = c.numero
         cartelNombre.text = c.nombre
-        cartelFuente.text = if (c.antena) "📡 Antena" else "🌐 ${c.grupo}"
+        cartelFuente.text = if (c.antena) "📡 HDHomeRun opcional" else "🌐 ${c.grupo}"
         cartelLogo.background.mutate().let { (it as? android.graphics.drawable.GradientDrawable)?.setColor(colorDe(c)) }
         if (c.logo != null) cartelLogo.load(c.logo) else cartelLogo.setImageDrawable(null)
         cartel.visibility = View.VISIBLE
@@ -648,27 +686,6 @@ class MainActivity : AppCompatActivity() {
     private fun ocultarTeclado() {
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(buscador.windowToken, 0)
-    }
-
-    private fun explicarSoloAntena(c: Canal) {
-        val nombre = normalizar(c.nombre)
-        val mensaje = buildString {
-            append("${c.nombre} (${c.numero}) es tele abierta que se transmite gratis por antena 📡.\n\n")
-            append("Para verlo aquí necesitas un sintonizador HDHomeRun conectado a tu módem y a una antena. ")
-            append("BienChipocludo lo encuentra solito y esta tarjeta se vuelve el canal en vivo.")
-            when (nombre) {
-                "las estrellas" -> append("\n\nEl directo del sitio oficial pide una cuenta de izzi. No encontré una señal HLS pública que pueda integrarse sin suscripción.")
-                "canal 5" -> append("\n\nCanal 5 tiene una sección oficial En vivo, pero no encontré una URL de señal abierta compatible con el reproductor. No voy a poner una retransmisión comunitaria como si fuera oficial.")
-                else -> if (c.grupo.equals("Televisa", ignoreCase = true)) {
-                    append("\n\nTodavía no hay una fuente de internet gratuita y reproducible verificada para este canal.")
-                }
-            }
-        }
-        AlertDialog.Builder(this)
-            .setTitle("📡 ${c.nombre}")
-            .setMessage(mensaje)
-            .setPositiveButton("Ok 💖", null)
-            .show()
     }
 
     private fun abrirVix() {
@@ -707,107 +724,146 @@ class MainActivity : AppCompatActivity() {
     private fun textoBotonFavorito(c: Canal) =
         if (esFavorito(c)) "💔 Quitar de favoritos" else "⭐ Favorito"
 
-    /** Panel de cada canal: activa/desactiva fuentes y muestra cuáles fallaron recientemente. */
+    /** Panel de señales con tarjetas verticales legibles y orden manual de favoritos. */
     private fun configurarSenalesCanal(c: Canal) {
-        if (c.soloAntena) {
-            AlertDialog.Builder(this)
-                .setTitle("⚙ ${c.nombre}")
-                .setMessage("Este canal todavía no tiene una señal de internet gratuita y reproducible registrada. Por ahora solo está disponible mediante antena/HDHomeRun. No agregué retransmisiones de origen dudoso.")
-                .setNegativeButton(textoBotonFavorito(c)) { _, _ -> cambiarFavorito(c) }
-                .setPositiveButton("Entendido", null)
-                .show()
-            return
-        }
         val densidad = resources.displayMetrics.density
         fun px(v: Int) = (v * densidad).toInt()
-        val caja = LinearLayout(this).apply {
+        val fuentes = (listOf(c.url) + c.alternativas).distinct()
+            .filter { it.startsWith("http", ignoreCase = true) }
+        val fuentePredeterminada = prefs.getString(K_FUENTE_PREFERIDA + c.url, null) ?: fuentes.firstOrNull()
+        val fallidas = prefs.getStringSet(K_FUENTES_FAIL, emptySet()).orEmpty()
+        val contenido = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(22), px(8), px(22), px(8))
+            setPadding(px(18), px(10), px(18), px(14))
         }
-        caja.addView(TextView(this).apply {
-            text = "Activa las señales que quieras conservar. Si una falla, se marcará aquí y el reproductor intentará la siguiente."
+        contenido.addView(TextView(this).apply {
+            text = "Administra las señales de ${c.nombre}. Puedes probarlas por separado; si una falla, el reproductor intentará la siguiente activa."
             textSize = 14f
+            setTextColor(tema.textoFuerte)
             setPadding(0, 0, 0, px(12))
         })
-        val fuentes = (listOf(c.url) + c.alternativas).distinct()
-        val fallidas = prefs.getStringSet(K_FUENTES_FAIL, emptySet()).orEmpty()
-        val botonesPredeterminada = mutableListOf<Pair<String, TextView>>()
-        val fuentePredeterminada = prefs.getString(K_FUENTE_PREFERIDA + c.url, null) ?: c.url
-        for ((i, url) in fuentes.withIndex()) {
-            val fila = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, px(8), 0, px(8))
-            }
-            val activa = CheckBox(this).apply {
-                text = if (url == fuentePredeterminada) "Predeterminada" else "Respaldo ${i}"
-                textSize = 15f
-                isFocusable = true
-                isChecked = !fuenteDesactivada(url)
-                setOnCheckedChangeListener { _, marcada -> cambiarEstadoFuente(url, marcada) }
-            }
-            val detalle = TextView(this).apply {
-                text = (if (url in fallidas) "⚠ Falló recientemente\n" else "● Disponible\n") +
-                    url.substringAfter("://").take(38)
-                textSize = 11f
-                setPadding(px(6), 0, px(4), 0)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val probar = TextView(this).apply {
-                text = "▶ Probar"
+        lateinit var dialogo: AlertDialog
+        fun accion(texto: String, ejecutar: () -> Unit): TextView =
+            TextView(this).apply {
+                text = texto
                 textSize = 13f
-                isFocusable = true
-                setPadding(px(10), px(10), px(10), px(10))
-                setOnClickListener {
-                    if (fuenteDesactivada(url)) {
-                        Toast.makeText(this@MainActivity, "Activa la señal antes de probarla.", Toast.LENGTH_SHORT).show()
-                    } else {
-                        val activas = fuentesDelCanal(c)
-                        reintentos = 0
-                        urlEnPrueba = url
-                        reproducir(c, activas.indexOf(url).coerceAtLeast(0), esPrueba = true)
-                        Toast.makeText(this@MainActivity, "Probando solo esta señal de ${c.nombre}…", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            val predeterminada = TextView(this).apply {
-                text = if (url == fuentePredeterminada) "✓ Predet." else "Usar predet."
-                textSize = 12f
                 gravity = Gravity.CENTER
                 isFocusable = true
-                setPadding(px(6), px(10), px(6), px(10))
-                setOnClickListener {
-                    prefs.edit().putString(K_FUENTE_PREFERIDA + c.url, url).apply()
-                    botonesPredeterminada.forEach { (direccion, boton) ->
-                        boton.text = if (direccion == url) "✓ Predet." else "Usar predet."
-                    }
-                    Toast.makeText(this@MainActivity, "Señal predeterminada actualizada para ${c.nombre}.", Toast.LENGTH_SHORT).show()
+                isClickable = true
+                setTextColor(tema.textoFuerte)
+                setPadding(px(12), px(10), px(12), px(10))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(tema.panel)
+                    cornerRadius = px(12).toFloat()
+                    setStroke(px(1), tema.acento)
+                }
+                setOnClickListener { ejecutar() }
+            }
+        val accionesFavoritos = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        accionesFavoritos.addView(accion(if (esFavorito(c)) "💔 Quitar favorito" else "⭐ Agregar favorito") {
+            cambiarFavorito(c)
+            dialogo.dismiss()
+            configurarSenalesCanal(c)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (esFavorito(c)) {
+            accionesFavoritos.addView(accion("↑ Subir") {
+                moverFavorito(c, -1)
+                dialogo.dismiss()
+                configurarSenalesCanal(c)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.65f).apply { marginStart = px(8) })
+            accionesFavoritos.addView(accion("↓ Bajar") {
+                moverFavorito(c, 1)
+                dialogo.dismiss()
+                configurarSenalesCanal(c)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.65f).apply { marginStart = px(8) })
+        }
+        contenido.addView(accionesFavoritos)
+        contenido.addView(View(this).apply {
+            setBackgroundColor(0x33888888)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1)).apply {
+                topMargin = px(14); bottomMargin = px(10)
+            }
+        })
+        if (fuentes.isEmpty()) contenido.addView(TextView(this).apply {
+            text = "Todavía no hay una URL gratuita de internet registrada para este canal. No se bloqueará por requerir antena; simplemente falta una señal en línea compatible."
+            textSize = 14f
+            setTextColor(tema.textoSuave)
+            setPadding(px(4), px(12), px(4), px(12))
+        })
+        fuentes.forEachIndexed { i, url ->
+            val tarjeta = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(14), px(12), px(14), px(12))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(tema.panel)
+                    cornerRadius = px(14).toFloat()
+                    setStroke(px(1), if (url == fuentePredeterminada) tema.acento else 0x33888888)
                 }
             }
-            botonesPredeterminada += url to predeterminada
-            fila.addView(activa, LinearLayout.LayoutParams(px(142), LinearLayout.LayoutParams.WRAP_CONTENT))
-            fila.addView(detalle)
-            fila.addView(predeterminada, LinearLayout.LayoutParams(px(94), LinearLayout.LayoutParams.WRAP_CONTENT))
-            fila.addView(probar)
-            caja.addView(fila)
-            if (i < fuentes.lastIndex) caja.addView(View(this).apply {
-                setBackgroundColor(0x33888888)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1))
+            tarjeta.addView(TextView(this).apply {
+                text = (if (url == fuentePredeterminada) "★ SEÑAL PREDETERMINADA" else "SEÑAL ${i + 1}") +
+                    (if (url in fallidas) "  ·  ⚠ Falló recientemente" else "  ·  Disponible")
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(if (url in fallidas) Color.rgb(190, 90, 40) else tema.acento)
             })
+            tarjeta.addView(TextView(this).apply {
+                text = url
+                textSize = 12f
+                setTextColor(tema.textoSuave)
+                maxLines = 2
+                setPadding(0, px(5), 0, px(8))
+            })
+            val controles = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val activa = CheckBox(this).apply {
+                text = "Activa"
+                textSize = 13f
+                isFocusable = true
+                isChecked = !fuenteDesactivada(url)
+                setTextColor(tema.textoFuerte)
+                setOnCheckedChangeListener { _, marcada -> cambiarEstadoFuente(url, marcada) }
+            }
+            controles.addView(activa, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            controles.addView(accion(if (url == fuentePredeterminada) "✓ Predeterminada" else "Usar predet.") {
+                prefs.edit().putString(K_FUENTE_PREFERIDA + c.url, url).apply()
+                Toast.makeText(this, "Señal predeterminada actualizada.", Toast.LENGTH_SHORT).show()
+                dialogo.dismiss()
+                configurarSenalesCanal(c)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.25f).apply { marginEnd = px(8) })
+            controles.addView(accion("▶ Probar") {
+                if (fuenteDesactivada(url)) Toast.makeText(this, "Activa la señal antes de probarla.", Toast.LENGTH_SHORT).show()
+                else {
+                    urlEnPrueba = url
+                    reintentos = 0
+                    reproducir(c, fuentesDelCanal(c).indexOf(url).coerceAtLeast(0), esPrueba = true)
+                    Toast.makeText(this, "Probando esta señal de ${c.nombre}…", Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f))
+            tarjeta.addView(controles)
+            contenido.addView(tarjeta)
+            if (i < fuentes.lastIndex) contenido.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, px(8)) })
         }
-        val vista = ScrollView(this).apply { addView(caja) }
-        AlertDialog.Builder(this)
-            .setTitle("⚙ ${c.nombre}")
-            .setView(vista)
-            .setNeutralButton("Borrar historial de fallos") { _, _ ->
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(contenido) }
+        dialogo = AlertDialog.Builder(this)
+            .setTitle("⚙ Señales · ${c.nombre}")
+            .setView(scroll)
+            .setNeutralButton("Limpiar fallos") { _, _ ->
                 val nuevas = prefs.getStringSet(K_FUENTES_FAIL, emptySet()).orEmpty().toMutableSet()
                 fuentes.forEach { nuevas.remove(it) }
                 prefs.edit().putStringSet(K_FUENTES_FAIL, nuevas).apply()
                 configurarSenalesCanal(c)
             }
-            .setNegativeButton(textoBotonFavorito(c)) { _, _ -> cambiarFavorito(c) }
             .setPositiveButton("Listo", null)
-            .show()
+            .create()
+        dialogo.show()
+        dialogo.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialogo.window?.setLayout(minOf(px(820), resources.displayMetrics.widthPixels - px(48)), px(500))
     }
 
     private fun abrirAjustes() {

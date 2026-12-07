@@ -126,12 +126,12 @@ class AdaptadorCanales(
         (t.zonaLogo.background.mutate() as? GradientDrawable)?.setColor(colorDe(c))
         t.nombre.text = c.nombre
         t.numero.text = when {
-            c.soloAntena -> "📡 ${c.numero}"
+            c.soloAntena -> "⚠ ${c.numero}"
             c.antena -> "📡 ${c.numero}"
             else -> "🌐 ${c.numero}"
         }
         val esFavorito = claveFavorito(c) in favoritos
-        t.etiqueta.text = (if (esFavorito) "⭐" else "") + (if (c.soloAntena) "🔒" else "")
+        t.etiqueta.text = if (esFavorito) "⭐" else ""
 
         t.iniciales.text = inicialesDe(c.nombre)
         t.iniciales.visibility = View.VISIBLE

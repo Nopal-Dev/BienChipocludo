@@ -1,11 +1,10 @@
 #EXTM3U
 # Canales de BienChipocludo.
 #
-# - Los que tienen URL de internet son señales que las propias televisoras (o sus
-#   distribuidores oficiales) transmiten gratis.
-# - Los que dicen "antena:" son canales que solo se ven gratis por antena. La app los
-#   busca en tu sintonizador HDHomeRun usando el número (tvg-chno) o las palabras de
-#   antena-claves. Si no tienes sintonizador, la tarjeta te explica cómo verlos.
+# - Prioriza señales gratuitas de internet publicadas por las televisoras o por
+#   directorios públicos de canales abiertos.
+# - "antena:" es un marcador temporal sin URL: nunca se reproduce como dirección.
+#   Si otra lista aporta una señal online del mismo canal, Fuentes.kt la sustituye.
 #
 # tvg-chno = número del canal (para los nacionales, el mismo de la tele).
 # Para agregar canales: copia un bloque, cambia nombre/URL y haz git push.
