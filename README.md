@@ -40,9 +40,12 @@ Cada vez que hagas `git push`, se genera una versión nueva que se instala encim
 
 **En el catálogo:** muévete con las flechas (la vista previa cambia sola), OK para ver en grande, ☰ para ajustes.
 
+- **Favoritos ⭐:** con una tarjeta enfocada presiona **⏯ (play/pausa)**, o mantén OK y elige **⭐ Favorito**. Los favoritos siempre salen primero; vuelve a hacerlo para quitarlo.
+- Las tarjetas se cargan por partes conforme bajas, y los canales de internet llegan en segundo plano sin trabar la pantalla.
+
 **En pantalla completa:**
 
-- Mantén presionado **OK / ENTER durante 3 segundos** para abrir la configuración del canal actual.
+- Mantén presionado **OK / ENTER 1.4 segundos** para abrir la configuración del canal actual (en el catálogo, la del canal enfocado).
 - Ahí puedes probar cada señal por separado, activarla/desactivarla y elegir la señal predeterminada.
 - Una pulsación normal de OK conserva su función habitual.
 

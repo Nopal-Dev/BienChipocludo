@@ -24,17 +24,63 @@ fun inicialesDe(nombre: String): String =
     nombre.split(' ', '-').filter { it.isNotBlank() }.take(2)
         .joinToString("") { it.take(1).uppercase() }.ifBlank { "📺" }
 
-/** Rejilla de tarjetas del catálogo. Se maneja con las flechas del control y OK. */
+/** Clave de favorito: el nombre normalizado (sobrevive a cambios de URL y vale para antena e internet). */
+fun claveFavorito(c: Canal): String = normalizar(c.nombre)
+
+/**
+ * Rejilla de tarjetas del catálogo. Se maneja con las flechas del control y OK.
+ * Carga perezosa: solo crea las primeras [PAGINA] tarjetas y va agregando más
+ * conforme te acercas al final, para que la Fire TV no se trabe con cientos de canales.
+ */
 class AdaptadorCanales(
     private val alEnfocar: (Canal) -> Unit,
     private val alElegir: (Canal) -> Unit,
 ) : RecyclerView.Adapter<AdaptadorCanales.Tarjeta>() {
 
+    companion object {
+        const val PAGINA = 30          // 10 filas de 3
+        private const val ANTICIPO = 9 // cuando faltan 3 filas, carga la siguiente página
+    }
+
+    init {
+        setHasStableIds(true)
+    }
+
+    /** Lista completa (ya filtrada); la rejilla solo muestra las primeras [mostrados]. */
     var canales: List<Canal> = emptyList()
+        set(valor) {
+            field = valor
+            mostrados = minOf(maxOf(mostrados, PAGINA), valor.size)
+            notifyDataSetChanged()
+        }
+
+    /** Cuántas tarjetas hay creadas ahorita. */
+    var mostrados = 0
+        private set
+
+    /** Claves de los canales favoritos, para pintarles la ⭐. */
+    var favoritos: Set<String> = emptySet()
         set(valor) {
             field = valor
             notifyDataSetChanged()
         }
+
+    /** Asegura que la tarjeta [pos] exista (por ejemplo, para enfocar el último canal visto). */
+    fun mostrarHasta(pos: Int) {
+        val nuevo = minOf(canales.size, maxOf(mostrados, ((pos / PAGINA) + 1) * PAGINA))
+        if (nuevo > mostrados) {
+            val antes = mostrados
+            mostrados = nuevo
+            notifyItemRangeInserted(antes, nuevo - antes)
+        }
+    }
+
+    /** Regresa a la primera página (al cambiar la búsqueda). */
+    fun reiniciarPaginas() {
+        mostrados = 0
+    }
+
+    override fun getItemId(pos: Int): Long = canales[pos].let { (it.nombre + "|" + it.url).hashCode().toLong() }
 
     /** Colores del tema actual; al cambiarlo se repintan todas las tarjetas. */
     var tema: Tema? = null
@@ -84,7 +130,8 @@ class AdaptadorCanales(
             c.antena -> "📡 ${c.numero}"
             else -> "🌐 ${c.numero}"
         }
-        t.etiqueta.text = if (c.soloAntena) "🔒" else ""
+        val esFavorito = claveFavorito(c) in favoritos
+        t.etiqueta.text = (if (esFavorito) "⭐" else "") + (if (c.soloAntena) "🔒" else "")
 
         t.iniciales.text = inicialesDe(c.nombre)
         t.iniciales.visibility = View.VISIBLE
@@ -105,5 +152,14 @@ class AdaptadorCanales(
         t.itemView.scaleY = t.itemView.scaleX
     }
 
-    override fun getItemCount() = canales.size
+    override fun onViewAttachedToWindow(t: Tarjeta) {
+        // Al acercarse al final, crea la siguiente página (después del layout actual).
+        val pos = t.bindingAdapterPosition
+        if (pos >= mostrados - ANTICIPO && mostrados < canales.size) {
+            val objetivo = mostrados
+            t.itemView.post { if (mostrados == objetivo) mostrarHasta(objetivo) }
+        }
+    }
+
+    override fun getItemCount() = mostrados
 }

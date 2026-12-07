@@ -24,9 +24,11 @@ data class Canal(
 }
 
 /** Quita acentos y pasa a minúsculas, para buscar y comparar nombres. */
+private val MARCAS_ACENTO = Regex("\\p{Mn}+")
+
 fun normalizar(texto: String): String =
     Normalizer.normalize(texto, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
+        .replace(MARCAS_ACENTO, "")
         .lowercase()
         .trim()
 
@@ -120,40 +122,59 @@ object Fuentes {
      * - A los canales de antena sin logo les busca uno en la lista de internet por nombre.
      */
     fun combinar(antena: List<Canal>, internet: List<Canal>): List<Canal> {
-        val usados = mutableSetOf<Canal>()
+        // Nombres y claves normalizados una sola vez: con cientos de canales, normalizar
+        // dentro de los ciclos hacía que la Fire TV se trabara al cargar.
+        val nombreAntena = antena.map { normalizar(it.nombre) }
+        val nombreInternet = internet.map { normalizar(it.nombre) }
+        val clavesInternet = internet.map { c -> c.claves.filter { it.isNotBlank() }.map { normalizar(it) } }
+
+        fun coincide(a: Int, t: Int): Boolean {
+            val tarjeta = internet[t]
+            if (antena[a].numero == tarjeta.numero && tarjeta.numero.contains('.')) return true
+            val n = nombreAntena[a]
+            if (clavesInternet[t].any { n.contains(it) }) return true
+            return n == nombreInternet[t]
+        }
+
         val resultado = mutableListOf<Canal>()
+        val nombreResultado = mutableListOf<String>()
+        // "antena|nombre" -> posición del primer canal (que no sea tarjeta solo-antena) con ese nombre.
+        val indice = HashMap<String, Int>()
 
-        fun coincide(a: Canal, tarjeta: Canal): Boolean {
-            if (a.numero == tarjeta.numero && tarjeta.numero.contains('.')) return true
-            val n = normalizar(a.nombre)
-            if (tarjeta.claves.any { it.isNotBlank() && n.contains(normalizar(it)) }) return true
-            return n == normalizar(tarjeta.nombre)
+        fun agregar(c: Canal, nombre: String) {
+            if (!c.soloAntena) indice.putIfAbsent("${c.antena}|$nombre", resultado.size)
+            resultado += c
+            nombreResultado += nombre
         }
 
-        val conLogo = antena.map { a ->
-            val pareja = internet.firstOrNull { coincide(a, it) }
-            if (pareja != null && a.logo == null) a.copy(logo = pareja.logo, nombre = pareja.nombre) else a
+        for (a in antena.indices) {
+            val pareja = internet.indices.firstOrNull { coincide(a, it) }
+            val base = antena[a]
+            if (pareja != null && base.logo == null) {
+                val p = internet[pareja]
+                agregar(base.copy(logo = p.logo, nombre = p.nombre), nombreInternet[pareja])
+            } else {
+                agregar(base, nombreAntena[a])
+            }
         }
-        resultado += conLogo
 
-        for (c in internet) {
+        val tarjetasUsadas = HashSet<Canal>()
+        for (t in internet.indices) {
+            val c = internet[t]
             if (c.soloAntena) {
-                val enAntena = antena.any { coincide(it, c) }
-                if (enAntena || c in usados) continue
+                if (antena.indices.any { coincide(it, t) } || !tarjetasUsadas.add(c)) continue
+                agregar(c, nombreInternet[t])
+                continue
             }
-            usados += c
-            val existente = resultado.indexOfFirst {
-                !it.soloAntena && !c.soloAntena && it.antena == c.antena &&
-                    normalizar(it.nombre) == normalizar(c.nombre)
-            }
-            if (existente >= 0) {
+            val existente = indice["${c.antena}|${nombreInternet[t]}"]
+            if (existente != null) {
                 val base = resultado[existente]
                 resultado[existente] = base.copy(
                     alternativas = (base.alternativas + c.url + c.alternativas)
                         .filter { it != base.url }.distinct()
                 )
             } else {
-                resultado += c
+                agregar(c, nombreInternet[t])
             }
         }
         return resultado
