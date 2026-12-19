@@ -5,7 +5,11 @@ name: Revisar que compile
 on:
   push:
     branches-ignore: [main, master]
+    paths-ignore:
+      - "switch/**"
   pull_request:
+    paths-ignore:
+      - "switch/**"
 
 jobs:
   revisar:

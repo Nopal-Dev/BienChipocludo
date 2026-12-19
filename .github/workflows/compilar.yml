@@ -3,6 +3,10 @@ name: Compilar APK
 on:
   push:
     branches: [main, master]
+    # la versión de Switch (switch/) tiene su propio workflow: sus cambios no sacan otro APK
+    paths-ignore:
+      - "switch/**"
+      - ".github/workflows/switch.yml"
   workflow_dispatch:
 
 permissions:

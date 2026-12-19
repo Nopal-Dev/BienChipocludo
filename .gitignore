@@ -9,3 +9,14 @@ captures/
 # Llaves privadas de firma Android
 *.keystore
 *.jks
+
+# Versión de Switch (switch/): archivos que se generan al compilar
+switch/data/
+switch/.deps/
+switch/*.nro
+switch/*.elf
+switch/*.nacp
+switch/*.map
+switch/pc/bc_pc
+switch/pc/out/
+switch/pc_config/

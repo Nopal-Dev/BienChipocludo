@@ -10,6 +10,12 @@ App para ver la tele abierta gratis en Fire TV / Android TV, con una interfaz bi
 - **🎨 Personalizar**: modo claro u oscuro y 6 tonos (Chicle, Uva, Menta, Mandarina, Cielo, Fresa).
 - **Botón ⬇ Actualizar**: baja e instala la versión más nueva desde GitHub Releases.
 
+## También para Nintendo Switch
+
+En la carpeta [`switch/`](switch/) está la versión **homebrew para Nintendo Switch** (`.nro`, para Atmosphère), con
+los mismos canales, favoritos, buscador, respaldos y tonos. Se descarga de las releases que dicen
+*BienChipocludo para Switch*. Instrucciones en [`switch/README.md`](switch/README.md).
+
 ## 1. Compilar el APK (GitHub hace el trabajo)
 
 1. Crea un repositorio nuevo en GitHub (por ejemplo `Nopal-Dev/BienChipocludo`).
